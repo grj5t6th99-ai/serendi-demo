@@ -16,6 +16,7 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
+app.use('/vendor/leaflet', express.static(path.join(path.dirname(require.resolve('leaflet/package.json')), 'dist'), { maxAge: '7d' }));
 
 // ---------- helpers ----------
 const wrap = fn => (req, res) => fn(req, res).catch(e => { console.error(e); res.status(e.status || 500).json({ error: e.expose ? e.message : 'Something went wrong' }); });
@@ -27,6 +28,10 @@ const dd = s => { const p = String(s || '').split('-'); const M = ['Jan', 'Feb',
 const clean = (s, n = 120) => String(s || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 
 let SETTINGS = {};
+// Start of today in Sri Lanka time, used for hours and trips "today".
+const DAY0 = "(date_trunc('day', now() AT TIME ZONE 'Asia/Colombo') AT TIME ZONE 'Asia/Colombo')";
+const HOURS_SQL = `SELECT driver_id, SUM(EXTRACT(EPOCH FROM (COALESCE(ended_at, now()) - GREATEST(started_at, ${DAY0}))) / 3600.0) AS h FROM driver_shifts WHERE COALESCE(ended_at, now()) > ${DAY0} GROUP BY driver_id`;
+async function hoursToday(id) { const r = await db.one(`SELECT h FROM (${HOURS_SQL}) x WHERE driver_id=$1`, [id]); return r ? +Number(r.h).toFixed(2) : 0; }
 async function loadSettings() {
   const rows = await db.q('SELECT key, value FROM settings');
   SETTINGS = { ...C.DEFAULT_SETTINGS };
@@ -47,7 +52,7 @@ function auth(...roles) {
     } catch (e) { res.status(401).json({ error: 'Please sign in again' }); }
   };
 }
-const pubUser = u => ({ id: u.id, phone: u.phone, name: u.name, role: u.role, lang: u.lang, wallet: num(u.wallet), points: u.points, pass: u.pass, partner_id: u.partner_id, vehicle: u.vehicle, plate: u.plate, online: u.online, tier: u.points >= 5000 ? 'Platinum' : u.points >= 2000 ? 'Gold' : 'Blue' });
+const pubUser = u => ({ id: u.id, phone: u.phone, name: u.name, role: u.role, lang: u.lang, wallet: num(u.wallet), points: u.points, pass: u.pass, partner_id: u.partner_id, vehicle: u.vehicle, plate: u.plate, online: u.online, lat: u.lat, lng: u.lng, tier: u.points >= 5000 ? 'Platinum' : u.points >= 2000 ? 'Gold' : 'Blue' });
 
 const ORDER_SQL = `SELECT o.*, p.name AS partner_name, p.type AS partner_type, p.area AS partner_area,
   c.name AS customer_name, c.phone AS customer_phone, d.name AS driver_name, d.phone AS driver_phone, d.vehicle AS driver_vehicle, d.plate AS driver_plate
@@ -104,11 +109,11 @@ async function quote(service, b, user, strict) {
     const lines = []; let sub = 0; const picked = [];
     for (const w of want) { const m = menu.find(x => x.id === Number(w.item_id)); if (!m || !m.available) fail(400, 'An item in your cart is sold out'); const qn = Math.min(20, parseInt(w.qty)); lines.push([`${qn} × ${m.name}`, num(m.price) * qn]); sub += num(m.price) * qn; picked.push({ name: m.name, qty: qn, price: num(m.price) }); }
     lines.push(['Delivery', user && user.pass ? 0 : fees.food_delivery], ['Service fee', fees.food_service]);
-    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), commission: r2(sub * num(p.commission ?? com.food)) + fees.food_service, driver_pay: fees.driver_food_pay, details: { items: picked, address: clean(b.address || 'Colombo 03', 80), eta: p.meta && p.meta.t } };
+    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), commission: r2(sub * num(p.commission ?? com.food)) + fees.food_service, driver_pay: fees.driver_food_pay, details: { items: picked, address: clean(b.address || 'Colombo 03', 80), eta: p.meta && p.meta.t, pickup: C.geocode(p.area), drop: C.geocode(b.address || 'Colombo 03') } };
   }
   if (service === 'rides') {
     const r = C.RIDES[parseInt(b.type)]; if (!r) fail(400, 'Pick a vehicle');
-    return { lines: [['Locked fare', r.p]], title: `${r.n} ride`, sub: `${clean(b.from, 60)} → ${clean(b.to, 60)}`, commission: r2(r.p * com.rides), driver_pay: r2(r.p * (1 - com.rides)), details: { type: r.n, vehicle: r.vehicle, from: clean(b.from, 80), to: clean(b.to, 80), when: b.when === 'later' ? 'later' : 'now' } };
+    return { lines: [['Locked fare', r.p]], title: `${r.n} ride`, sub: `${clean(b.from, 60)} → ${clean(b.to, 60)}`, commission: r2(r.p * com.rides), driver_pay: r2(r.p * (1 - com.rides)), details: { type: r.n, vehicle: r.vehicle, from: clean(b.from, 80), to: clean(b.to, 80), when: b.when === 'later' ? 'later' : 'now', pickup: C.geocode(b.from), drop: C.geocode(b.to) } };
   }
   if (service === 'catering') {
     const pk = await db.one("SELECT i.*, p.name AS pname, p.active, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.partner_id=$1 AND i.kind='package' ORDER BY i.sort LIMIT 1", [b.partner_id]);
@@ -133,7 +138,7 @@ async function quote(service, b, user, strict) {
     const sz = C.SIZES[parseInt(b.size)] || C.SIZES[1]; const sp = C.SPEEDS[parseInt(b.speed)] || C.SPEEDS[1];
     const lines = [['Delivery fee', sz[1] + sp[1]]]; if (b.cod) lines.push(['Cash-on-delivery service', fees.cod_fee]);
     const amt = lines.reduce((s, l) => s + l[1], 0);
-    return { lines, title: `Parcel to ${clean(b.to, 40)}`, sub: `${sz[0]} · ${sp[0]}`, commission: r2(amt * com.delivery), driver_pay: r2(amt * (1 - com.delivery)), details: { from: clean(b.from, 80), to: clean(b.to, 80), size: sz[0], speed: sp[0], cod: !!b.cod, cod_amount: b.cod ? Math.max(0, parseInt(b.cod_amount) || 0) : 0 } };
+    return { lines, title: `Parcel to ${clean(b.to, 40)}`, sub: `${sz[0]} · ${sp[0]}`, commission: r2(amt * com.delivery), driver_pay: r2(amt * (1 - com.delivery)), details: { from: clean(b.from, 80), to: clean(b.to, 80), size: sz[0], speed: sp[0], cod: !!b.cod, cod_amount: b.cod ? Math.max(0, parseInt(b.cod_amount) || 0) : 0, pickup: C.geocode(b.from), drop: C.geocode(b.to) } };
   }
   fail(400, 'Unknown service');
 }
@@ -164,6 +169,7 @@ app.get('/api/demo-accounts', wrap(async (req, res) => {
 app.get('/api/me', auth(), wrap(async (req, res) => {
   const out = pubUser(req.user);
   if (req.user.partner_id) out.partner = await db.one('SELECT * FROM partners WHERE id=$1', [req.user.partner_id]);
+  if (req.user.role === 'driver') { out.hours_today = await hoursToday(req.user.id); out.max_hours = SETTINGS.max_hours || 10; }
   res.json(out);
 }));
 app.post('/api/me/lang', auth(), wrap(async (req, res) => { const l = ['en', 'si', 'ta'].includes(req.body.lang) ? req.body.lang : 'en'; await db.q('UPDATE users SET lang=$1 WHERE id=$2', [l, req.user.id]); res.json({ ok: true }); }));
@@ -182,7 +188,7 @@ app.get('/api/catalog', wrap(async (req, res) => {
   const items = await db.q('SELECT i.id,i.partner_id,i.kind,i.name,i.price,i.meta,i.available FROM items i JOIN partners p ON p.id=i.partner_id WHERE p.active ORDER BY i.sort, i.id');
   const by = {}; for (const i of items) (by[i.partner_id] = by[i.partner_id] || []).push({ ...i, price: num(i.price) });
   const P = t => partners.filter(p => p.type === t).map(p => ({ ...p, rating: num(p.rating), items: by[p.id] || [] }));
-  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL });
+  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
 }));
 
 // ---------- orders ----------
@@ -218,12 +224,11 @@ app.get('/api/orders/:id', auth(), wrap(async (req, res) => {
   const u = req.user; const ok = ['admin', 'agent'].includes(u.role) || o.customer_id === u.id || (u.partner_id && o.partner_id === u.partner_id) || o.driver_id === u.id || (u.role === 'driver' && inPool(o));
   if (!ok) fail(403, 'Not your order'); res.json(o);
 }));
-app.post('/api/orders/:id/status', auth('partner', 'driver', 'admin', 'agent'), wrap(async (req, res) => {
-  const id = parseInt(req.params.id); const to = req.body.to; const u = req.user;
+async function doStatus(id, to, u) {
   await db.tx(async t => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o) fail(404, 'Order not found');
     const tr = (C.TRANS[o.service] || []).find(x => x[0] === o.status && x[1] === to); if (!tr) fail(400, 'That step is not possible now');
-    const role = u.role === 'agent' ? 'agent' : u.role;
+    const role = u.role;
     if (!tr[2].includes(role)) fail(403, 'Your account cannot do this step');
     if (role === 'partner' && o.partner_id !== u.partner_id) fail(403, 'Not your order');
     if (role === 'driver' && o.driver_id !== u.id) fail(403, 'Accept the job first');
@@ -237,7 +242,10 @@ app.post('/api/orders/:id/status', auth('partner', 'driver', 'admin', 'agent'), 
     }
     await event(t, id, to, note, u.name);
   });
-  const o = await getOrder(id); emitOrder(o, true); res.json(o);
+  const o = await getOrder(id); emitOrder(o, true); io.to('admin').emit('fleet'); return o;
+}
+app.post('/api/orders/:id/status', auth('partner', 'driver', 'admin', 'agent'), wrap(async (req, res) => {
+  res.json(await doStatus(parseInt(req.params.id), req.body.to, req.user));
 }));
 app.post('/api/orders/:id/cancel', auth('customer'), wrap(async (req, res) => {
   const id = parseInt(req.params.id);
@@ -297,7 +305,25 @@ app.get('/api/partner/earnings', auth('partner'), wrap(async (req, res) => {
 }));
 
 // ---------- driver ----------
-app.post('/api/driver/online', auth('driver'), wrap(async (req, res) => { await db.q('UPDATE users SET online=$1 WHERE id=$2', [!!req.body.online, req.user.id]); io.to('admin').emit('drivers'); res.json({ online: !!req.body.online }); }));
+app.post('/api/driver/online', auth('driver'), wrap(async (req, res) => {
+  const on = !!req.body.online;
+  await db.tx(async t => {
+    await t.q('UPDATE users SET online=$1 WHERE id=$2', [on, req.user.id]);
+    const open = await t.one('SELECT id FROM driver_shifts WHERE driver_id=$1 AND ended_at IS NULL ORDER BY id DESC LIMIT 1', [req.user.id]);
+    if (on && !open) await t.q('INSERT INTO driver_shifts(driver_id) VALUES($1)', [req.user.id]);
+    if (!on && open) await t.q('UPDATE driver_shifts SET ended_at=now() WHERE driver_id=$1 AND ended_at IS NULL', [req.user.id]);
+  });
+  io.to('admin').emit('drivers'); io.to('admin').emit('fleet');
+  res.json({ online: on, hours_today: await hoursToday(req.user.id) });
+}));
+let fleetPing = 0;
+const pingFleet = () => { const n = Date.now(); if (n - fleetPing > 1500) { fleetPing = n; io.to('admin').emit('fleet'); } };
+app.post('/api/driver/location', auth('driver'), wrap(async (req, res) => {
+  const lat = Number(req.body.lat), lng = Number(req.body.lng);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Bad location');
+  await db.q('UPDATE users SET lat=$1, lng=$2, loc_at=now() WHERE id=$3', [lat, lng, req.user.id]);
+  pingFleet(); res.json({ ok: true });
+}));
 app.get('/api/driver/jobs', auth('driver'), wrap(async (req, res) => {
   const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready'))) ORDER BY o.priority DESC, o.id`);
   const mine = await db.q(ORDER_SQL + " WHERE o.driver_id=$1 AND o.status NOT IN ('completed','delivered','cancelled','rejected') ORDER BY o.id", [req.user.id]);
@@ -375,9 +401,50 @@ app.patch('/api/admin/partners/:id', auth('admin'), wrap(async (req, res) => {
 app.get('/api/admin/users', staff, wrap(async (req, res) => {
   const role = ['customer', 'driver'].includes(req.query.role) ? req.query.role : 'customer';
   res.json((await db.q(`SELECT u.*, (SELECT COUNT(*)::int FROM orders o WHERE o.customer_id=u.id OR o.driver_id=u.id) AS orders,
-    (SELECT COALESCE(SUM(driver_pay),0) FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered')) AS earned FROM users u WHERE role=$1 ORDER BY u.id`, [role])).map(u => ({ ...pubUser(u), active: u.active, orders: u.orders, earned: num(u.earned), created_at: u.created_at })));
+    (SELECT COALESCE(SUM(driver_pay),0) FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered')) AS earned,
+    (SELECT COUNT(*)::int FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered') AND o.updated_at > ${DAY0}) AS trips_today,
+    COALESCE(hh.h, 0) AS hours_today FROM users u LEFT JOIN (${HOURS_SQL}) hh ON hh.driver_id=u.id WHERE role=$1 ORDER BY u.sim, u.id`, [role])).map(u => ({ ...pubUser(u), active: u.active, sim: u.sim, orders: u.orders, earned: num(u.earned), trips_today: u.trips_today, hours_today: +Number(u.hours_today).toFixed(2), created_at: u.created_at })));
 }));
 app.patch('/api/admin/users/:id', auth('admin'), wrap(async (req, res) => { await db.q("UPDATE users SET active=$1 WHERE id=$2 AND role IN ('customer','driver')", [!!req.body.active, req.params.id]); res.json({ ok: true }); }));
+
+// ---------- fleet control ----------
+const ACTIVE_SQL = "o.status NOT IN ('completed','delivered','returned','cancelled','rejected')";
+function vehicleFits(o, v) { const d = o.details || {}; if (o.service === 'rides') return (d.vehicle || 'car') === v || (d.vehicle === 'car' && v === 'van'); return ['bike', 'tuk', 'car'].includes(v); }
+async function fleetData() {
+  const drivers = await db.q(`SELECT u.id, u.name, u.phone, u.vehicle, u.plate, u.online, u.lat, u.lng, u.loc_at, u.sim, u.active, COALESCE(hh.h,0) AS hours_today,
+    (SELECT COUNT(*)::int FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered') AND o.updated_at > ${DAY0}) AS trips_today,
+    (SELECT COALESCE(SUM(driver_pay),0) FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered') AND o.updated_at > ${DAY0}) AS earned_today
+    FROM users u LEFT JOIN (${HOURS_SQL}) hh ON hh.driver_id=u.id WHERE u.role='driver' AND u.active ORDER BY u.id`);
+  const jobs = await db.q(`SELECT o.id, o.ref, o.service, o.status, o.title, o.driver_id, o.details FROM orders o WHERE o.driver_id IS NOT NULL AND ${ACTIVE_SQL}`);
+  const max = SETTINGS.max_hours || 10;
+  const D = drivers.map(d => { const job = jobs.find(j => j.driver_id === d.id); const st = !d.online ? 'offline' : job ? 'on_job' : 'available';
+    return { ...d, hours_today: +Number(d.hours_today).toFixed(2), earned_today: num(d.earned_today), status: st, tired: Number(d.hours_today) >= max, job: job ? { id: job.id, ref: job.ref, service: job.service, status: job.status, status_label: C.STATUS_LABEL[job.status], title: job.title, pickup: job.details.pickup, drop: job.details.drop } : null }; });
+  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready'))) ORDER BY o.priority DESC, o.id`);
+  const free = D.filter(d => d.status === 'available' && d.lat != null);
+  const requests = pool.map(o => { const p = (o.details || {}).pickup || C.geocode(o.sub);
+    const near = free.map(d => { const k = C.km(p, d); return { driver_id: d.id, name: d.name, vehicle: d.vehicle, plate: d.plate, km: +k.toFixed(1), eta: Math.round(k / 22 * 60) + 2, fits: vehicleFits(o, d.vehicle), tired: d.tired }; })
+      .sort((a, b) => (b.fits - a.fits) || (a.tired - b.tired) || (a.km - b.km)).slice(0, 3);
+    return { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
+  });
+  return { drivers: D, requests, max_hours: max, updated: new Date().toISOString() };
+}
+app.get('/api/admin/fleet', staff, wrap(async (req, res) => res.json(await fleetData())));
+app.post('/api/admin/orders/:id/assign', staff, wrap(async (req, res) => {
+  const id = parseInt(req.params.id);
+  let driverId = parseInt(req.body.driver_id);
+  if (!driverId) { const f = await fleetData(); const r = f.requests.find(x => x.id === id); if (!r || !r.nearest.length) fail(400, 'No free driver nearby right now'); driverId = r.nearest[0].driver_id; }
+  await db.tx(async t => {
+    const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'This request already has a driver');
+    const d = await t.one("SELECT * FROM users WHERE id=$1 AND role='driver' AND active", [driverId]); if (!d) fail(404, 'Driver not found');
+    if (!d.online) fail(400, `${d.name} is offline`);
+    const busy = await t.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} LIMIT 1`, [d.id]); if (busy) fail(400, `${d.name} is already on a job`);
+    const next = o.service === 'food' ? o.status : 'accepted';
+    await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, updated_at=now() WHERE id=$3', [d.id, next, id]);
+    const dist = C.km((o.details || {}).pickup, d);
+    await event(t, id, next, `Assigned by ${req.user.name} to ${d.name}${d.plate ? ' · ' + d.plate : ''}${dist != null ? `, ${dist.toFixed(1)} km away` : ''}`, req.user.name);
+  });
+  const o = await getOrder(id); emitOrder(o, true); io.to('user:' + driverId).emit('assigned', o); io.to('admin').emit('fleet'); res.json(o);
+}));
 app.get('/api/admin/support', staff, wrap(async (req, res) => {
   res.json(await db.q(`SELECT DISTINCT ON (s.customer_id) s.customer_id, u.name, u.phone, s.body, s.from_role, s.created_at FROM support s JOIN users u ON u.id=s.customer_id ORDER BY s.customer_id, s.id DESC`));
 }));
@@ -405,6 +472,40 @@ io.on('connection', s => {
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
+// ---------- demo fleet simulation ----------
+// Simulated drivers drift around when free, and drive to the pickup and drop-off of jobs the admin assigns them.
+let simBusy = false;
+async function simTick() {
+  if (simBusy) return; simBusy = true;
+  try {
+    const sims = await db.q("SELECT * FROM users WHERE role='driver' AND sim AND online AND active");
+    if (!sims.length) return;
+    const jobs = await db.q(`SELECT * FROM orders o WHERE driver_id = ANY($1) AND ${ACTIVE_SQL}`, [sims.map(x => x.id)]);
+    for (const d of sims) {
+      const o = jobs.find(j => j.driver_id === d.id);
+      let lat = d.lat ?? 6.91, lng = d.lng ?? 79.86;
+      if (!o) { lat += (Math.random() - 0.5) * 0.0012; lng += (Math.random() - 0.5) * 0.0012; }
+      else {
+        const det = o.details || {};
+        const toPickup = (['rides', 'delivery'].includes(o.service) && o.status === 'accepted') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status));
+        const toDrop = (o.service === 'rides' && o.status === 'on_trip') || (['delivery', 'food'].includes(o.service) && o.status === 'picked_up');
+        const target = toPickup ? det.pickup : toDrop ? det.drop : null;
+        if (target) {
+          const dl = target.lat - lat, dg = target.lng - lng, m = Math.hypot(dl, dg);
+          if (C.km({ lat, lng }, target) > 0.15) { const f = Math.min(1, Math.max(0.006, m / 20) / m); lat += dl * f; lng += dg * f; }
+          else {
+            const next = toPickup ? { rides: 'arrived', delivery: 'picked_up', food: o.status === 'ready' ? 'picked_up' : null }[o.service] : { rides: 'completed', delivery: 'delivered', food: 'delivered' }[o.service];
+            if (next) { try { await doStatus(o.id, next, d); } catch (e) {} }
+          }
+        } else if (o.service === 'rides' && o.status === 'arrived') { try { await doStatus(o.id, 'on_trip', d); } catch (e) {} }
+      }
+      lat = Math.min(9.9, Math.max(5.9, lat)); lng = Math.min(81.9, Math.max(79.5, lng));
+      await db.q('UPDATE users SET lat=$1, lng=$2, loc_at=now() WHERE id=$3', [lat, lng, d.id]);
+    }
+    io.to('admin').emit('fleet');
+  } catch (e) { console.error('sim', e.message); } finally { simBusy = false; }
+}
+
 async function resetDemo() { await db.dropAll(); await db.migrate(); await seed.run(); await loadSettings(); }
 async function start() {
   if (process.env.RESET_DEMO === '1') await db.dropAll();
@@ -413,5 +514,6 @@ async function start() {
   if (!n.n) { console.log('Seeding demo data...'); await seed.run(); }
   await loadSettings();
   server.listen(PORT, () => console.log(`Serendi demo running on http://localhost:${PORT}`));
+  if (process.env.SIM_FLEET !== 'off') setInterval(simTick, 4000);
 }
 start().catch(e => { console.error('Failed to start', e); process.exit(1); });

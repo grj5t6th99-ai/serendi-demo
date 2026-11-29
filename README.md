@@ -20,6 +20,8 @@ Sign-in code for every number in the demo: **123456**. Each sign-in screen also 
 - **Rentals follow Sri Lankan rules**: self-drive needs a licence, an International Driving Permit and an AA Ceylon permit uploaded before payment.
 - **Partner tools**: accept or decline orders, move them through each step, change prices, mark items sold out, open or close the restaurant, see earnings and commission.
 - **Driver tools**: go online, see and accept jobs, move each job to done, cancel (which triggers the Promise), see earnings.
+- **Fleet Control Room** (Admin → Fleet map): every driver on a live map, coloured by status; waiting ride, parcel and food requests as red pins; the three nearest free drivers for each request with distance, arrival time and vehicle match, and one-tap Assign; hours online today, trips and earnings per driver; a rest warning after 10 hours online. Nine simulated demo drivers move around Colombo and complete the jobs you assign them.
+- **Driver location and hours**: the driver app sends its position every few seconds (phone GPS, or a demo position in Colombo), tracks online hours per day, warns after 10 hours, and alerts the driver when operations assigns a job.
 - **Admin console**: live dashboard, all orders with timelines, step and refund controls, travel desk booking for walk-in customers, partners (commission and pause), drivers, customers, support inbox, commission and fee settings, and a reset button.
 
 ## Run it on your computer
@@ -42,6 +44,8 @@ Open http://localhost:3000. The first start creates the tables and loads the dem
 3. In the same project: **New → Database → PostgreSQL**.
 4. Open the app service → **Variables** and add `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, plus `JWT_SECRET` = any long random text.
 5. Under **Settings → Networking**, click **Generate Domain**. Open that link.
+
+**Updating an existing deployment:** push the new code to the same GitHub repository and Railway redeploys by itself. New database columns are added automatically. Then press Admin console → Settings → Reset demo once to load the demo fleet drivers. Set `SIM_FLEET=off` to stop the simulated drivers.
 
 To wipe the demo back to the start, use Admin console → Settings → Reset demo, or set `RESET_DEMO=1` for one deploy and then remove it.
 

@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/shared/ui.css">
 <style>
 /* Admin console: an operations room board. Dense, ruled, one violet accent on the numbers that matter. */
@@ -61,6 +62,23 @@ tr.sel td{background:var(--tint)}
 .msg small{display:block;opacity:.75;font-size:11.5px}
 .form2{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
 .form2 .field{margin:0}
+.fleet{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+#fmap{height:min(68vh,640px);border-radius:18px;border:1px solid var(--line);background:var(--tint);z-index:0}
+.fside{display:flex;flex-direction:column;gap:12px;max-height:min(68vh,640px);overflow:auto}
+.req{background:var(--app);border:1px solid var(--line);border-radius:16px;padding:14px}
+.req.pri{border:2px solid var(--accent)}
+.near{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+.near:first-of-type{border-top:0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:10px 0 0}
+.legend i,.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.hbar{width:110px;height:8px;border-radius:99px;background:var(--tint);overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}
+.hbar i{display:block;height:100%;background:var(--ok)}
+.hbar i.warn{background:var(--accent)}
+.hbar i.bad{background:var(--bad)}
+.pin{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#d92d20;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:grid;place-items:center}
+.pin b{transform:rotate(45deg);color:#fff;font:800 11px var(--f)}
+.leaflet-tooltip{font-family:var(--f)}
+@media(max-width:1200px){.fleet{grid-template-columns:minmax(0,1fr)}.fside{max-height:none}}
 @media(max-width:1360px){.split{grid-template-columns:minmax(0,1fr)}.split .panel{position:static;order:-1}}
 @media(max-width:1100px){.grid2{grid-template-columns:minmax(0,1fr)}.panel{position:static}}
 @media(max-width:760px){.shell{grid-template-columns:minmax(0,1fr)}.side{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:10px}.side .brand,.side .who{display:none}.side button{flex:none}}
@@ -69,16 +87,17 @@ tr.sel td{background:var(--tint)}
 <body>
 <div id="app"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/shared/core.js"></script>
 <script>
 {
 const { icon, esc, api, dd } = SR;
 const money = n => SR.fmt(n);
-const S = { me: null, sec: 'dash', stats: null, orders: [], fsvc: '', live: false, q: '', sel: null, partners: [], drivers: [], customers: [], threads: [], thread: null, msgs: [], settings: null, cat: null, desk: { svc: 'flights', phone: '+447700900123', name: '', from: 'CMB', to: 'DXB', date: '2026-12-14', pax: 1, airline: 'UL', addons: { pickup: true }, hotel: '', room: '', in: '2026-12-20', out: '2026-12-22', vehicle: '', rfrom: '2026-12-13', rto: '2026-12-16', pay: 'card' }, quote: null, resetAsk: false, newOrders: 0 };
+const S = { me: null, sec: 'dash', stats: null, orders: [], fsvc: '', live: false, q: '', sel: null, partners: [], drivers: [], customers: [], threads: [], thread: null, msgs: [], settings: null, cat: null, desk: { svc: 'flights', phone: '+447700900123', name: '', from: 'CMB', to: 'DXB', date: '2026-12-14', pax: 1, airline: 'UL', addons: { pickup: true }, hotel: '', room: '', in: '2026-12-20', out: '2026-12-22', vehicle: '', rfrom: '2026-12-13', rto: '2026-12-16', pay: 'card' }, quote: null, resetAsk: false, newOrders: 0, fleet: null, map: null, mapView: null, layer: null, focus: null };
 const root = document.getElementById('app');
 const isAdmin = () => S.me && S.me.role === 'admin';
-const SEC = [['dash', 'Dashboard', 'chart'], ['orders', 'Orders', 'list'], ['desk', 'Travel desk', 'plane'], ['partners', 'Partners', 'store'], ['drivers', 'Drivers', 'car'], ['customers', 'Customers', 'user'], ['support', 'Support', 'chat'], ['settings', 'Settings', 'cog']];
+const SEC = [['dash', 'Dashboard', 'chart'], ['fleet', 'Fleet map', 'pin'], ['orders', 'Orders', 'list'], ['desk', 'Travel desk', 'plane'], ['partners', 'Partners', 'store'], ['drivers', 'Drivers', 'car'], ['customers', 'Customers', 'user'], ['support', 'Support', 'chat'], ['settings', 'Settings', 'cog']];
 const svcTag = s => `<span class="svc" style="--c:${SR.SVC[s].c}"><i></i>${SR.SVC[s].n}</span>`;
 const tone = s => ['cancelled', 'rejected'].includes(s) ? 'bad' : ['completed', 'delivered', 'returned'].includes(s) ? 'ok' : ['placed', 'pending', 'booked', 'requested'].includes(s) ? 'warn' : '';
 
@@ -126,7 +145,7 @@ function partners() {
 }
 function people(kind) {
   const list = kind === 'driver' ? S.drivers : S.customers;
-  return `<div class="ph"><div class="grow"><h1>${kind === 'driver' ? 'Drivers' : 'Customers'}</h1><p class="muted">${kind === 'driver' ? 'Riders and drivers on the platform, with what they have earned.' : 'Customer accounts, wallets and loyalty.'}</p></div></div><div class="card scroll" style="padding:0"><table><thead><tr><th>Name</th><th>Phone</th>${kind === 'driver' ? '<th>Vehicle</th><th>Online</th><th class="num">Jobs</th><th class="num">Earned</th>' : '<th>Tier</th><th class="num">Wallet</th><th class="num">Points</th><th class="num">Orders</th>'}<th>Active</th></tr></thead><tbody>${list.map(u => `<tr><td><b>${esc(u.name)}</b></td><td class="muted">${esc(u.phone)}</td>${kind === 'driver' ? `<td>${esc(u.vehicle || '')} · ${esc(u.plate || '')}</td><td>${u.online ? '<span class="pill ok">Online</span>' : '<span class="pill">Offline</span>'}</td><td class="num">${u.orders}</td><td class="num">${money(u.earned)}</td>` : `<td>${esc(u.tier)}${u.pass ? ' · Pass' : ''}</td><td class="num">${money(u.wallet)}</td><td class="num">${u.points.toLocaleString('en-US')}</td><td class="num">${u.orders}</td>`}<td>${toggle('user', u.id, u.active, u.name + ' active')}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="ph"><div class="grow"><h1>${kind === 'driver' ? 'Drivers' : 'Customers'}</h1><p class="muted">${kind === 'driver' ? 'Riders and drivers on the platform, with what they have earned.' : 'Customer accounts, wallets and loyalty.'}</p></div></div><div class="card scroll" style="padding:0"><table><thead><tr><th>Name</th><th>Phone</th>${kind === 'driver' ? '<th>Vehicle</th><th>Online</th><th>Online today</th><th class="num">Trips today</th><th class="num">Jobs</th><th class="num">Earned</th>' : '<th>Tier</th><th class="num">Wallet</th><th class="num">Points</th><th class="num">Orders</th>'}<th>Active</th></tr></thead><tbody>${list.map(u => `<tr><td><b>${esc(u.name)}</b>${u.sim ? '<br><span class="muted">demo fleet</span>' : ''}</td><td class="muted">${esc(u.phone)}</td>${kind === 'driver' ? `<td>${esc(u.vehicle || '')} · ${esc(u.plate || '')}</td><td>${u.online ? '<span class="pill ok">Online</span>' : '<span class="pill">Offline</span>'}</td><td style="white-space:nowrap">${hrs(u.hours_today)}${u.hours_today >= 10 ? ' <span class="pill bad">Rest needed</span>' : ''}</td><td class="num">${u.trips_today}</td><td class="num">${u.orders}</td><td class="num">${money(u.earned)}</td>` : `<td>${esc(u.tier)}${u.pass ? ' · Pass' : ''}</td><td class="num">${money(u.wallet)}</td><td class="num">${u.points.toLocaleString('en-US')}</td><td class="num">${u.orders}</td>`}<td>${toggle('user', u.id, u.active, u.name + ' active')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function support() {
   return `<div class="ph"><div class="grow"><h1>Support inbox</h1><p class="muted">Promise: a human reply within 3 minutes.</p></div></div><div class="grid2"><section class="card"><h2 style="font-size:17px;margin-bottom:8px">${S.thread ? esc((S.threads.find(x => x.customer_id === S.thread) || {}).name || 'Conversation') : 'Pick a conversation'}</h2><div class="msgs" id="msgs">${S.msgs.map(m => `<div class="msg${m.from_role === 'admin' ? ' me' : ''}">${esc(m.body)}<small>${esc(m.author)} · ${SR.when(m.created_at)}</small></div>`).join('')}</div>${S.thread ? `<form id="rf" class="row" style="margin-top:10px"><input id="rm" placeholder="Reply to the customer" autocomplete="off"><button class="btn sm" type="submit">${icon('send', 16)} Send</button></form>` : ''}</section>
@@ -140,14 +159,65 @@ function settings() {
 ${isAdmin() ? `<div><button class="btn" type="submit">Save settings</button></div>` : ''}</form>
 ${isAdmin() ? `<section class="card" style="margin-top:16px"><h2 style="font-size:17px">Reset the demo</h2><p class="muted">Puts all sample data back to the start. Everyone is signed out.</p>${S.resetAsk ? `<div class="row"><button class="btn bad sm" data-act="reset">Yes, reset everything</button><button class="btn ghost sm" data-act="noreset">Keep data</button></div>` : `<button class="btn ghost sm" data-act="askreset">${icon('refresh', 16)} Reset demo data</button>`}</section>` : ''}`;
 }
+const STC = { available: '#1d7a3e', on_job: '#ff8a1f', offline: '#8a86a6' };
+const hrs = h => `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
+const ago = s => { const m = Math.round((Date.now() - new Date(s)) / 60000); return m < 1 ? 'now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ago'; };
+function fleet() {
+  const f = S.fleet; if (!f) return '<p class="empty">Loading the fleet…</p>';
+  const c = k => f.drivers.filter(d => d.status === k).length; const tired = f.drivers.filter(d => d.tired && d.online).length;
+  return `<div class="ph"><div class="grow"><h1>${c('available')} drivers free, ${f.requests.length} request${f.requests.length === 1 ? '' : 's'} waiting</h1><p class="muted">Live positions update every few seconds. Assign each request to the nearest suitable driver.</p></div><button class="btn ghost sm" data-act="fitall">${icon('grid', 16)} Show everyone</button></div>
+<div class="kpis"><div class="kpi"><span><i class="dot" style="background:${STC.available}"></i>Available</span><b>${c('available')}</b></div><div class="kpi"><span><i class="dot" style="background:${STC.on_job}"></i>On a job</span><b>${c('on_job')}</b></div><div class="kpi"><span><i class="dot" style="background:${STC.offline}"></i>Offline</span><b>${c('offline')}</b></div><div class="kpi${tired ? ' hi' : ''}"><span>Online over ${f.max_hours} hours</span><b>${tired}</b></div></div>
+<div class="fleet"><div><div id="fmap" role="img" aria-label="Map of drivers and waiting requests"></div><div class="legend"><span><i style="background:${STC.available}"></i>Available</span><span><i style="background:${STC.on_job}"></i>On a job</span><span><i style="background:${STC.offline}"></i>Offline</span><span><i style="background:#d92d20"></i>Waiting request</span><span><i style="background:transparent;border:2px solid #d92d20"></i>Over ${f.max_hours} hours</span></div></div><div class="fside" id="fside">${fleetSide()}</div></div>
+<h2 style="font-size:19px;margin:22px 0 10px">Drivers today</h2><div class="card scroll" style="padding:0" id="ftable">${fleetTable()}</div>`;
+}
+function fleetSide() {
+  const f = S.fleet;
+  if (!f.requests.length) return `<div class="req"><b>No one is waiting</b><p class="muted" style="margin:4px 0 0">Book a ride or a parcel in the customer app and it appears here with the nearest drivers.</p></div>`;
+  return f.requests.map(r => `<article class="req${r.priority ? ' pri' : ''}"><div class="row"><div class="grow"><span class="muted">${esc(r.ref)} · ${svcTag(r.service)} · waiting ${ago(r.created_at)}</span><h3 style="font-size:16px;margin-top:2px">${esc(r.title)}</h3><span class="muted">${esc(r.sub)} · ${esc(r.customer_name)}</span></div></div>
+${r.priority ? '<p style="margin:6px 0 0"><span class="pill warn">A driver cancelled on this customer: priority</span></p>' : ''}<p class="muted" style="margin:6px 0">Needs: ${esc(r.needs)}</p>
+${r.nearest.length ? r.nearest.map((n, i) => `<div class="near"><span class="grow"><b>${esc(n.name)}</b>${i === 0 && n.fits ? ' <span class="pill ok">Best match</span>' : ''}${!n.fits ? ' <span class="pill">Different vehicle</span>' : ''}${n.tired ? ' <span class="pill bad">Over hours</span>' : ''}<br><span class="muted">${esc(n.vehicle)} · ${esc(n.plate)} · ${n.km} km · about ${n.eta} min</span></span><button class="btn sm${i === 0 ? '' : ' ghost'}" data-act="assign" data-id="${r.id}" data-d="${n.driver_id}">Assign</button></div>`).join('') : '<p class="err">No free driver online right now.</p>'}
+<button class="btn ghost sm" style="margin-top:8px" data-act="locate" data-lat="${r.pickup.lat}" data-lng="${r.pickup.lng}">${icon('pin', 16)} Show on map</button></article>`).join('');
+}
+function fleetTable() {
+  const f = S.fleet; const order = { on_job: 0, available: 1, offline: 2 };
+  const rows = [...f.drivers].sort((a, b) => order[a.status] - order[b.status] || b.hours_today - a.hours_today);
+  return `<table><thead><tr><th>Driver</th><th>Status</th><th>Now doing</th><th>Online today</th><th class="num">Trips today</th><th class="num">Earned today</th><th>Last position</th></tr></thead><tbody>${rows.map(d => { const pct = Math.min(100, d.hours_today / f.max_hours * 100); const tone = d.tired ? 'bad' : pct > 80 ? 'warn' : '';
+    return `<tr class="click" data-act="locate" data-lat="${d.lat}" data-lng="${d.lng}" data-drv="${d.id}"><td><b>${esc(d.name)}</b><br><span class="muted">${esc(d.vehicle)} · ${esc(d.plate)}${d.sim ? ' · demo fleet' : ''}</span></td><td><span class="dot" style="background:${STC[d.status]}"></span>${{ available: 'Available', on_job: 'On a job', offline: 'Offline' }[d.status]}</td><td>${d.job ? `${esc(d.job.ref)} · ${esc(d.job.status_label)}` : '<span class="muted">–</span>'}</td><td style="white-space:nowrap"><span class="hbar"><i class="${tone}" style="width:${pct}%"></i></span>${hrs(d.hours_today)}${d.tired ? ' <span class="pill bad">Rest needed</span>' : ''}</td><td class="num">${d.trips_today}</td><td class="num">${money(d.earned_today)}</td><td class="muted">${d.loc_at ? ago(d.loc_at) : '–'}</td></tr>`; }).join('')}</tbody></table>`;
+}
+function initMap() {
+  const el = document.getElementById('fmap'); if (!el) return;
+  if (!window.L) { el.innerHTML = '<p class="empty">The map could not load. Check the internet connection.</p>'; return; }
+  S.map = L.map(el, { zoomControl: true }).setView(S.mapView ? S.mapView.c : [6.905, 79.87], S.mapView ? S.mapView.z : 12);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap contributors &copy; CARTO' }).addTo(S.map);
+  S.layer = L.layerGroup().addTo(S.map); drawFleet();
+}
+function drawFleet() {
+  if (!S.map || !S.layer || !S.fleet) return; S.layer.clearLayers(); const f = S.fleet;
+  for (const d of f.drivers) {
+    if (d.lat == null) continue;
+    if (d.job) { const tgt = ['accepted', 'preparing', 'ready'].includes(d.job.status) ? d.job.pickup : d.job.drop; if (tgt) L.polyline([[d.lat, d.lng], [tgt.lat, tgt.lng]], { color: STC.on_job, weight: 3, dashArray: '6 6', opacity: .8 }).addTo(S.layer); }
+    L.circleMarker([d.lat, d.lng], { radius: 9, color: d.tired ? '#d92d20' : '#ffffff', weight: d.tired ? 3 : 2, fillColor: STC[d.status], fillOpacity: 1 }).bindTooltip(`<b>${esc(d.name)}</b><br>${esc(d.vehicle)} · ${esc(d.plate)}<br>${d.job ? esc(d.job.ref + ' · ' + d.job.status_label) : { available: 'Available', on_job: 'On a job', offline: 'Offline' }[d.status]}<br>Online today ${hrs(d.hours_today)}`, { direction: 'top' }).addTo(S.layer);
+  }
+  for (const r of f.requests) {
+    const icon = L.divIcon({ className: '', html: `<div class="pin"><b>${{ rides: 'R', delivery: 'P', food: 'F' }[r.service] || '!'}</b></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
+    L.marker([r.pickup.lat, r.pickup.lng], { icon }).bindTooltip(`<b>${esc(r.ref)}</b> ${esc(r.title)}<br>${esc(r.sub)}`, { direction: 'top' }).addTo(S.layer);
+    const n = r.nearest[0]; const d = n && f.drivers.find(x => x.id === n.driver_id);
+    if (d) L.polyline([[r.pickup.lat, r.pickup.lng], [d.lat, d.lng]], { color: '#4b3fd1', weight: 2, dashArray: '2 6' }).addTo(S.layer);
+  }
+}
+let ft;
+function refreshFleet() { clearTimeout(ft); ft = setTimeout(async () => { if (S.sec !== 'fleet') return; try { S.fleet = await api('/admin/fleet'); } catch (e) { return; } const side = document.getElementById('fside'), tab = document.getElementById('ftable'); if (!side || !tab) return view(); side.innerHTML = fleetSide(); tab.innerHTML = fleetTable(); const h = document.querySelector('.ph h1'); if (h) { const free = S.fleet.drivers.filter(d => d.status === 'available').length, n = S.fleet.requests.length; h.textContent = `${free} drivers free, ${n} request${n === 1 ? '' : 's'} waiting`; } document.querySelectorAll('.kpis .kpi b').forEach((b, i) => { const k = ['available', 'on_job', 'offline'][i]; b.textContent = k ? S.fleet.drivers.filter(d => d.status === k).length : S.fleet.drivers.filter(d => d.tired && d.online).length; }); drawFleet(); }, 700); }
 function view() {
-  const body = { dash, orders, desk, partners, drivers: () => people('driver'), customers: () => people('customer'), support, settings }[S.sec]();
+  if (S.map) { S.mapView = { c: S.map.getCenter(), z: S.map.getZoom() }; S.map.remove(); S.map = null; S.layer = null; }
+  const body = { dash, fleet, orders, desk, partners, drivers: () => people('driver'), customers: () => people('customer'), support, settings }[S.sec]();
   root.innerHTML = `<div class="shell"><nav class="side" aria-label="Sections"><div class="brand">${icon('bolt', 24)}<div><b>Serendi</b><span>Global Travel Zone · operations</span></div></div>${SEC.map(([k, l, i]) => `<button class="${S.sec === k ? 'on' : ''}" data-act="sec" data-a="${k}">${icon(i, 18)} ${l}${k === 'orders' && S.newOrders ? `<em>${S.newOrders}</em>` : ''}</button>`).join('')}<div class="who">${esc(S.me.name)} · ${esc(S.me.role)}<br><button style="padding:0;min-height:36px;color:#fff" data-act="out">${icon('logout', 16)} Sign out</button></div></nav><main>${body}</main></div>`;
   const m = document.getElementById('msgs'); if (m) m.scrollTop = m.scrollHeight;
+  if (S.sec === 'fleet') initMap();
 }
 async function enter(sec) {
   S.sec = sec;
   if (sec === 'dash') S.stats = await api('/admin/stats');
+  if (sec === 'fleet') S.fleet = await api('/admin/fleet');
   if (sec === 'orders') { S.newOrders = 0; await loadOrders(); }
   if (sec === 'desk' && !S.cat) S.cat = await api('/catalog');
   if (sec === 'partners') S.partners = await api('/admin/partners');
@@ -167,6 +237,9 @@ root.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return; const a = b.dataset.act;
   try {
     if (a === 'sec') await enter(b.dataset.a);
+    if (a === 'assign') { b.disabled = true; const o = await api(`/admin/orders/${b.dataset.id}/assign`, { driver_id: +b.dataset.d }); SR.toast(`${o.ref} assigned to ${o.driver_name}`); S.fleet = await api('/admin/fleet'); refreshFleet(); }
+    if (a === 'locate') { if (S.map && b.dataset.lat !== 'null') { S.map.flyTo([+b.dataset.lat, +b.dataset.lng], 15, { duration: .6 }); document.getElementById('fmap').scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+    if (a === 'fitall') { if (S.map && S.fleet) { const pts = S.fleet.drivers.filter(d => d.lat != null).map(d => [d.lat, d.lng]).concat(S.fleet.requests.map(r => [r.pickup.lat, r.pickup.lng])); if (pts.length) S.map.fitBounds(pts, { padding: [30, 30] }); } }
     if (a === 'fsvc') { S.fsvc = b.dataset.a; await loadOrders(); view(); }
     if (a === 'open') { S.sel = await api('/orders/' + b.dataset.id); view(); }
     if (a === 'step') { b.disabled = true; S.sel = await api(`/orders/${b.dataset.id}/status`, { to: b.dataset.to }); await loadOrders(); view(); SR.toast(`${S.sel.ref}: ${S.sel.status_label}`); }
@@ -209,9 +282,12 @@ async function boot() {
   SR.connect({
     order: o => { const isNew = !S.orders.some(x => x.id === o.id) && ['placed', 'pending', 'booked', 'requested'].includes(o.status) && o.events && o.events.length === 1;
       if (isNew) { SR.toast(`New ${SR.SVC[o.service].n.toLowerCase()} order ${o.ref} from ${o.customer_name}`); if (S.sec !== 'orders') S.newOrders++; }
+      if (S.sec === 'fleet') { refreshFleet(); return; }
       soon(async () => { if (S.sec === 'dash') S.stats = await api('/admin/stats'); if (S.sec === 'orders') await loadOrders(); if (['dash', 'orders'].includes(S.sec) || isNew) view(); }); },
+    fleet: () => refreshFleet(),
+    assigned: () => {},
     support: m => { if (m.from_role === 'customer') SR.toast('New support message'); soon(async () => { if (S.sec === 'support') { S.threads = await api('/admin/support'); if (S.thread === m.customer_id) S.msgs = await api('/support?customer_id=' + S.thread); view(); } }); },
-    drivers: () => soon(async () => { if (S.sec === 'drivers') { S.drivers = await api('/admin/users?role=driver'); view(); } if (S.sec === 'dash') { S.stats = await api('/admin/stats'); view(); } }),
+    drivers: () => { if (S.sec === 'fleet') return refreshFleet(); soon(async () => { if (S.sec === 'drivers') { S.drivers = await api('/admin/users?role=driver'); view(); } if (S.sec === 'dash') { S.stats = await api('/admin/stats'); view(); } }); },
     reset: () => SR.logout()
   });
 }

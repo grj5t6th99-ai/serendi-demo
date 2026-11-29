@@ -73,7 +73,15 @@ async function run() {
   const extra = [];
   for (const [ph, nm] of [['+94770000002', 'Dilani Fernando'], ['+94770000003', 'Mohamed Rizan'], ['+94770000004', 'Tharshan Kumar'], ['+94770000005', 'Kavindi Jayasinghe']]) extra.push((await one('INSERT INTO users(phone,name,role,wallet,points) VALUES($1,$2,$3,5000,800) RETURNING id', [ph, nm, 'customer'])).id);
   const drivers = [];
-  for (const [ph, nm, v, pl] of [['+94772000001', 'Ruwan Perera', 'car', 'CAB-4521'], ['+94772000002', 'Kasun Silva', 'bike', 'BCD-2231'], ['+94772000003', 'Fathima Rizwan', 'tuk', 'QA-7781'], ['+94772000004', 'Suresh Rajan', 'van', 'PE-3390']]) drivers.push((await one('INSERT INTO users(phone,name,role,vehicle,plate) VALUES($1,$2,$3,$4,$5) RETURNING id', [ph, nm, 'driver', v, pl])).id);
+  for (const [ph, nm, v, pl, la, ln, hrs] of [['+94772000001', 'Ruwan Perera', 'car', 'CAB-4521', 6.9050, 79.8560, 2.5], ['+94772000002', 'Kasun Silva', 'bike', 'BCD-2231', 6.8800, 79.8590, 3], ['+94772000003', 'Fathima Rizwan', 'tuk', 'QA-7781', 6.9180, 79.8700, 1.5], ['+94772000004', 'Suresh Rajan', 'van', 'PE-3390', 6.8700, 79.8880, 4]]) {
+    const d = await one('INSERT INTO users(phone,name,role,vehicle,plate,lat,lng,loc_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()) RETURNING id', [ph, nm, 'driver', v, pl, la, ln]); drivers.push(d.id);
+    await q("INSERT INTO driver_shifts(driver_id,started_at,ended_at) VALUES($1, now() - make_interval(mins => $2), now() - interval '20 minutes')", [d.id, Math.round(hrs * 60) + 20]);
+  }
+  // Simulated drivers that keep the fleet map busy. They move around Colombo and complete jobs the admin assigns them.
+  for (const [ph, nm, v, pl, la, ln, hrs] of [['+94773000001', 'Nuwan Bandara', 'tuk', 'WP-QB-4410', 6.9120, 79.8530, 6.2], ['+94773000002', 'Ishara Madushan', 'car', 'CAD-1190', 6.8920, 79.8600, 3.4], ['+94773000003', 'Rizwan Hameed', 'car', 'CBA-7720', 6.9300, 79.8480, 11.3], ['+94773000004', 'Pradeep Kumara', 'tuk', 'WP-QD-2281', 6.8720, 79.8880, 8.1], ['+94773000005', 'Sanjeewa Silva', 'van', 'PH-5521', 6.9100, 79.8950, 2.1], ['+94773000006', 'Anushka Peris', 'bike', 'BHK-3301', 6.8740, 79.8610, 5.5], ['+94773000007', 'Kumaran Selvam', 'car', 'CBE-6610', 6.8510, 79.8660, 9.6], ['+94773000008', 'Chamara Jayasuriya', 'bike', 'BJD-9012', 6.9150, 79.8770, 1.2], ['+94773000009', 'Dilshan Fernando', 'car', 'CAF-3388', 7.1750, 79.8800, 4.7]]) {
+    const d = await one('INSERT INTO users(phone,name,role,vehicle,plate,lat,lng,loc_at,online,sim) VALUES($1,$2,$3,$4,$5,$6,$7,now(),true,true) RETURNING id', [ph, nm, 'driver', v, pl, la, ln]); drivers.push(d.id);
+    await q('INSERT INTO driver_shifts(driver_id,started_at) VALUES($1, now() - make_interval(mins => $2))', [d.id, Math.round(hrs * 60)]);
+  }
   await q("INSERT INTO users(phone,name,role) VALUES('+94770000900','Operations Admin','admin'),('+94770000901','GTZ Travel Desk','agent')");
 
   // History so the dashboards are not empty: completed orders over the last 14 days.

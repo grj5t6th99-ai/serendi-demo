@@ -50,11 +50,12 @@
 {
 const { icon, esc, api } = SR;
 const L = {
-  en: { online: 'You are online', offline: 'You are offline', goon: 'Go online to receive rides and deliveries.', jobs: 'New jobs', mine: 'My jobs', earn: 'Earnings', accept: 'Accept', cancel: 'Cancel job', none: 'No jobs nearby right now. Keep the app open.', today: 'Today', jobsToday: 'Jobs today', total: 'All time', youkeep: 'You keep', collect: 'Collect cash', pickup: 'Pickup', drop: 'Drop-off', sure: 'Cancel this job? The customer gets a Rs 200 credit and goes first in line for the next driver. Frequent cancellations lower your priority.', yes: 'Yes, cancel', no: 'Keep the job' },
-  si: { online: 'ඔබ සබැඳිව සිටී', offline: 'ඔබ නොබැඳිව සිටී', goon: 'ගමන් සහ බෙදාහැරීම් ලබා ගැනීමට සබැඳි වන්න.', jobs: 'නව කාර්යයන්', mine: 'මගේ කාර්යයන්', earn: 'ඉපැයීම්', accept: 'පිළිගන්න', cancel: 'කාර්යය අවලංගු කරන්න', none: 'දැනට ළඟ කාර්යයන් නැත.', today: 'අද', jobsToday: 'අද කාර්යයන්', total: 'මුළු', youkeep: 'ඔබට ලැබේ', collect: 'මුදල් ලබාගන්න', pickup: 'ලබාගන්නා ස්ථානය', drop: 'බාරදෙන ස්ථානය', sure: 'මෙම කාර්යය අවලංගු කරනවාද? පාරිභෝගිකයාට රු. 200 ක ණයක් ලැබේ.', yes: 'ඔව්, අවලංගු කරන්න', no: 'කාර්යය තබාගන්න' },
-  ta: { online: 'நீங்கள் ஆன்லைனில் உள்ளீர்கள்', offline: 'நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', goon: 'சவாரிகள் மற்றும் டெலிவரிகளைப் பெற ஆன்லைனுக்கு வாருங்கள்.', jobs: 'புதிய வேலைகள்', mine: 'என் வேலைகள்', earn: 'வருமானம்', accept: 'ஏற்றுக்கொள்', cancel: 'வேலையை ரத்து செய்', none: 'இப்போது அருகில் வேலைகள் இல்லை.', today: 'இன்று', jobsToday: 'இன்றைய வேலைகள்', total: 'மொத்தம்', youkeep: 'உங்களுக்கு', collect: 'பணம் வசூலிக்கவும்', pickup: 'ஏற்றும் இடம்', drop: 'இறக்கும் இடம்', sure: 'இந்த வேலையை ரத்து செய்யவா? வாடிக்கையாளருக்கு ரூ. 200 கடன் கிடைக்கும்.', yes: 'ஆம், ரத்து செய்', no: 'வேலையை வைத்துக்கொள்' }
+  en: { online: 'You are online', offline: 'You are offline', goon: 'Go online to receive rides and deliveries.', jobs: 'New jobs', mine: 'My jobs', earn: 'Earnings', accept: 'Accept', cancel: 'Cancel job', none: 'No jobs nearby right now. Keep the app open.', today: 'Today', jobsToday: 'Jobs today', total: 'All time', youkeep: 'You keep', collect: 'Collect cash', pickup: 'Pickup', drop: 'Drop-off', sure: 'Cancel this job? The customer gets a Rs 200 credit and goes first in line for the next driver. Frequent cancellations lower your priority.', yes: 'Yes, cancel', no: 'Keep the job', ontoday: 'Online today', rest: 'You have been online for over {h} hours today. Please take a break before your next job.', loc: 'Location', demo: 'Demo (Colombo)', real: 'My phone GPS', assigned: 'Operations assigned you a job' },
+  si: { online: 'ඔබ සබැඳිව සිටී', offline: 'ඔබ නොබැඳිව සිටී', goon: 'ගමන් සහ බෙදාහැරීම් ලබා ගැනීමට සබැඳි වන්න.', jobs: 'නව කාර්යයන්', mine: 'මගේ කාර්යයන්', earn: 'ඉපැයීම්', accept: 'පිළිගන්න', cancel: 'කාර්යය අවලංගු කරන්න', none: 'දැනට ළඟ කාර්යයන් නැත.', today: 'අද', jobsToday: 'අද කාර්යයන්', total: 'මුළු', youkeep: 'ඔබට ලැබේ', collect: 'මුදල් ලබාගන්න', pickup: 'ලබාගන්නා ස්ථානය', drop: 'බාරදෙන ස්ථානය', sure: 'මෙම කාර්යය අවලංගු කරනවාද? පාරිභෝගිකයාට රු. 200 ක ණයක් ලැබේ.', yes: 'ඔව්, අවලංගු කරන්න', no: 'කාර්යය තබාගන්න', ontoday: 'අද සබැඳි කාලය', rest: 'ඔබ අද පැය {h} කට වඩා සබැඳිව සිටී. කරුණාකර විවේකයක් ගන්න.', loc: 'ස්ථානය', assigned: 'මෙහෙයුම් කණ්ඩායම ඔබට කාර්යයක් පැවරුවා' },
+  ta: { online: 'நீங்கள் ஆன்லைனில் உள்ளீர்கள்', offline: 'நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', goon: 'சவாரிகள் மற்றும் டெலிவரிகளைப் பெற ஆன்லைனுக்கு வாருங்கள்.', jobs: 'புதிய வேலைகள்', mine: 'என் வேலைகள்', earn: 'வருமானம்', accept: 'ஏற்றுக்கொள்', cancel: 'வேலையை ரத்து செய்', none: 'இப்போது அருகில் வேலைகள் இல்லை.', today: 'இன்று', jobsToday: 'இன்றைய வேலைகள்', total: 'மொத்தம்', youkeep: 'உங்களுக்கு', collect: 'பணம் வசூலிக்கவும்', pickup: 'ஏற்றும் இடம்', drop: 'இறக்கும் இடம்', sure: 'இந்த வேலையை ரத்து செய்யவா? வாடிக்கையாளருக்கு ரூ. 200 கடன் கிடைக்கும்.', yes: 'ஆம், ரத்து செய்', no: 'வேலையை வைத்துக்கொள்', ontoday: 'இன்று ஆன்லைன்', rest: 'இன்று {h} மணி நேரத்திற்கும் மேலாக ஆன்லைனில் உள்ளீர்கள். தயவுசெய்து ஓய்வெடுங்கள்.', loc: 'இருப்பிடம்', assigned: 'செயல்பாட்டுக் குழு உங்களுக்கு ஒரு வேலையை ஒதுக்கியது' }
 };
-const S = { me: null, tab: 'jobs', pool: [], mine: [], earn: null, lang: 'en', confirm: null };
+const S = { me: null, tab: 'jobs', pool: [], mine: [], earn: null, lang: 'en', confirm: null, gps: 'demo', pos: null, hBase: 0, hAt: Date.now(), gpsErr: '' };
+try { S.gps = localStorage.getItem('serendi_gps') || 'demo'; } catch (e) {}
 const t = k => (L[S.lang] && L[S.lang][k]) || L.en[k];
 const root = document.getElementById('app');
 const money = n => SR.fmt(n);
@@ -80,6 +81,25 @@ ${mine ? `<p style="margin:8px 0 0"><span class="pill">${esc(o.status_label)}</s
   : `<button class="btn ok" data-act="accept" data-id="${o.id}">${t('accept')} · ${money(o.driver_pay)}</button>`}</div>
 ${S.confirm === o.id ? `<div class="confirm">${t('sure')}<div class="acts"><button class="btn bad" data-act="release" data-id="${o.id}">${t('yes')}</button><button class="btn ghost" data-act="keep">${t('no')}</button></div></div>` : ''}</article>`;
 }
+const hoursNow = () => S.hBase + (S.me && S.me.online ? (Date.now() - S.hAt) / 36e5 : 0);
+const fmtH = h => `${Math.floor(h)}h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')}m`;
+// Location: phone GPS when chosen and allowed, otherwise a demo position in Colombo that drives toward the current job.
+function target() { const o = S.mine[0]; if (!o) return null; const d = o.details || {}; return ['accepted', 'preparing', 'ready', 'arrived'].includes(o.status) ? d.pickup : d.drop; }
+function demoStep() {
+  if (!S.pos) S.pos = S.me.lat != null && Math.abs(S.me.lat - 7) < 1.5 ? { lat: S.me.lat, lng: S.me.lng } : { lat: 6.905 + Math.random() * 0.02, lng: 79.855 + Math.random() * 0.02 };
+  const tg = target();
+  if (tg) { const dl = tg.lat - S.pos.lat, dg = tg.lng - S.pos.lng, m = Math.hypot(dl, dg); if (m > 0.0012) { const f = Math.min(1, Math.max(0.004, m / 15) / m); S.pos.lat += dl * f; S.pos.lng += dg * f; } }
+  else { S.pos.lat += (Math.random() - 0.5) * 0.001; S.pos.lng += (Math.random() - 0.5) * 0.001; }
+  return S.pos;
+}
+async function sendLocation() {
+  if (!S.me || !S.me.online) return;
+  if (S.gps === 'real' && navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(p => { S.gpsErr = ''; api('/driver/location', { lat: p.coords.latitude, lng: p.coords.longitude }).catch(() => {}); }, e => { S.gpsErr = 'GPS unavailable, using the demo position'; const q = demoStep(); api('/driver/location', q).catch(() => {}); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 });
+  } else { const q = demoStep(); api('/driver/location', q).catch(() => {}); }
+}
+setInterval(sendLocation, 6000);
+setInterval(() => { const el = document.getElementById('hrs'); if (el) el.textContent = fmtH(hoursNow()); }, 30000);
 function view() {
   const m = S.me; let body = '';
   if (S.tab === 'jobs') body = !m.online ? `<div class="off"><div class="ic">${icon('power', 32)}</div><h2 style="font-size:20px">${t('offline')}</h2><p class="muted">${t('goon')}</p></div>` : S.pool.length ? S.pool.map(o => card(o, false)).join('') : `<p class="empty">${t('none')}</p>`;
@@ -87,6 +107,9 @@ function view() {
   if (S.tab === 'earn') { const e = S.earn; body = e ? `<div class="kv"><div><span class="muted">${t('today')}</span><b>${money(e.today)}</b></div><div><span class="muted">${t('jobsToday')}</span><b>${e.today_jobs}</b></div><div><span class="muted">${t('total')}</span><b>${money(e.total)}</b></div><div><span class="muted">Serendi commission</span><b>${Math.round(e.commission * 100)}%</b></div></div><div class="card" style="margin-top:14px"><b>Weekly payout</b><p class="muted" style="margin:4px 0 0">Earnings are paid to your bank every Monday. Accident cover is included while you are online.</p></div>` : '<p class="empty">Loading…</p>'; }
   root.innerHTML = `<header class="top"><div class="row"><div class="grow"><small>Serendi driver · ${esc(m.vehicle || '')} · ${esc(m.plate || '')}</small><h1>${esc(m.name)}</h1></div><div class="lang">${[['en', 'EN'], ['si', 'සිං'], ['ta', 'தமி']].map(([k, l]) => `<button class="${S.lang === k ? 'on' : ''}" data-act="lang" data-a="${k}" aria-label="${k}">${l}</button>`).join('')}</div><button class="ib" data-act="out" aria-label="Sign out">${icon('logout', 20)}</button></div>
 <label class="onl"><span class="grow">${m.online ? t('online') : t('offline')}</span><span class="switch"><input type="checkbox" data-act="online"${m.online ? ' checked' : ''} aria-label="Online"><i></i></span></label>
+<div class="row" style="margin-top:8px;font-size:13.5px;gap:8px;flex-wrap:wrap"><span class="grow">${t('ontoday')}: <b id="hrs">${fmtH(hoursNow())}</b></span><span>${t('loc')}:</span><span class="lang">${[['demo', t('demo')], ['real', t('real')]].map(([k, l]) => `<button class="${S.gps === k ? 'on' : ''}" data-act="gps" data-a="${k}">${l}</button>`).join('')}</span></div>
+${S.gpsErr ? `<p style="margin:6px 0 0;font-size:13px;opacity:.9">${S.gpsErr}</p>` : ''}
+${hoursNow() >= (m.max_hours || 10) ? `<p style="margin:10px 0 0;background:#ffdfd9;color:#7a1308;border-radius:12px;padding:10px 12px;font-weight:700;font-size:14px">${t('rest').replace('{h}', m.max_hours || 10)}</p>` : ''}
 <nav class="nav">${[['jobs', t('jobs') + (m.online && S.pool.length ? ` (${S.pool.length})` : '')], ['mine', t('mine') + (S.mine.length ? ` (${S.mine.length})` : '')], ['earn', t('earn')]].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-a="${k}">${l}</button>`).join('')}</nav></header><main class="wrap">${body}</main>`;
 }
 async function loadJobs() { const r = await api('/driver/jobs'); S.pool = r.pool; S.mine = r.mine; }
@@ -97,21 +120,23 @@ root.addEventListener('click', async e => {
     if (a === 'lang') { S.lang = b.dataset.a; api('/me/lang', { lang: S.lang }).catch(() => {}); view(); }
     if (a === 'accept') { b.disabled = true; const o = await api(`/driver/jobs/${b.dataset.id}/accept`, {}); await loadJobs(); S.tab = 'mine'; view(); SR.toast(`Job ${o.ref} is yours`); }
     if (a === 'step') { b.disabled = true; const o = await api(`/orders/${b.dataset.id}/status`, { to: b.dataset.to }); await loadJobs(); view(); SR.toast(`${o.ref}: ${o.status_label}`); }
+    if (a === 'gps') { S.gps = b.dataset.a; S.gpsErr = ''; try { localStorage.setItem('serendi_gps', S.gps); } catch (e) {} view(); sendLocation(); }
     if (a === 'ask') { S.confirm = +b.dataset.id; view(); }
     if (a === 'keep') { S.confirm = null; view(); }
     if (a === 'release') { await api(`/driver/jobs/${b.dataset.id}/release`, {}); S.confirm = null; await loadJobs(); view(); SR.toast('Job cancelled. The customer was credited and rematched.'); }
     if (a === 'out') SR.logout();
   } catch (er) { SR.toast(er.message); await loadJobs(); view(); }
 });
-root.addEventListener('change', async e => { if (e.target.dataset.act !== 'online') return; try { await api('/driver/online', { online: e.target.checked }); S.me.online = e.target.checked; await loadJobs(); view(); } catch (er) { SR.toast(er.message); } });
+root.addEventListener('change', async e => { if (e.target.dataset.act !== 'online') return; try { const r = await api('/driver/online', { online: e.target.checked }); S.hBase = r.hours_today; S.hAt = Date.now(); S.me.online = e.target.checked; await loadJobs(); view(); sendLocation(); } catch (er) { SR.toast(er.message); } });
 async function boot() {
   SR.init('driver');
   try { S.me = await api('/me'); } catch (e) { S.me = null; }
   if (!S.me || S.me.role !== 'driver') { await SR.login(root, { app: 'driver', roles: ['driver'], title: 'Driver sign-in', sub: 'Rides, food pickups and parcels. Keep more of every fare.' }); S.me = await api('/me'); }
-  S.lang = S.me.lang || 'en'; await loadJobs(); view();
+  S.lang = S.me.lang || 'en'; S.hBase = S.me.hours_today || 0; S.hAt = Date.now(); await loadJobs(); view(); sendLocation();
   SR.connect({
     jobs: async () => { const before = S.pool.length; await loadJobs(); if (S.me.online && S.pool.length > before) { SR.toast('New job nearby'); try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} } view(); },
     order: async () => { await loadJobs(); view(); },
+    assigned: async o => { await loadJobs(); S.tab = 'mine'; view(); SR.toast(`${t('assigned')}: ${o.ref}`); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} },
     reset: () => SR.logout()
   });
 }

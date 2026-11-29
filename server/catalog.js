@@ -49,6 +49,44 @@ const TRANS = {
   rentals: [['booked', 'confirmed', ['partner', 'admin'], 'Confirm vehicle'], ['booked', 'rejected', ['partner', 'admin'], 'Decline'], ['confirmed', 'handed_over', ['partner', 'admin'], 'Hand over keys'], ['handed_over', 'returned', ['partner', 'admin'], 'Vehicle returned']],
   delivery: [['accepted', 'picked_up', ['driver', 'admin'], 'Parcel collected'], ['picked_up', 'delivered', ['driver', 'admin'], 'Delivered']]
 };
+
+// Known places for the demo. Pickup and drop-off text is matched to these to place it on the map.
+const PLACES = [
+  ['Bandaranaike Intl. Airport (BIA)', 7.1800, 79.8840, ['airport', 'bia', 'katunayake', 'bandaranaike']],
+  ['Colombo Fort', 6.9344, 79.8428, ['fort', 'colombo 1', 'colombo 01']],
+  ['Pettah', 6.9366, 79.8510, ['pettah', 'colombo 11']],
+  ['Colombo 07, Cinnamon Gardens', 6.9100, 79.8650, ['colombo 7', 'colombo 07', 'cinnamon']],
+  ['Colombo 03, Kollupitiya', 6.9110, 79.8510, ['colombo 3', 'colombo 03', 'kollupitiya', 'galle road', 'galle face']],
+  ['Bambalapitiya', 6.8890, 79.8560, ['bambalapitiya', 'colombo 4', 'colombo 04']],
+  ['Wellawatte', 6.8740, 79.8600, ['wellawatte', 'colombo 6', 'colombo 06']],
+  ['Borella', 6.9150, 79.8770, ['borella', 'colombo 8', 'colombo 08']],
+  ['Dehiwala', 6.8510, 79.8650, ['dehiwala']],
+  ['Mount Lavinia', 6.8390, 79.8630, ['mount lavinia', 'mt lavinia']],
+  ['Nugegoda', 6.8720, 79.8890, ['nugegoda']],
+  ['Rajagiriya', 6.9100, 79.8950, ['rajagiriya']],
+  ['Battaramulla', 6.9000, 79.9180, ['battaramulla']],
+  ['Kotte', 6.8900, 79.9020, ['kotte']],
+  ['Maharagama', 6.8480, 79.9260, ['maharagama']],
+  ['Wattala', 6.9900, 79.8920, ['wattala']],
+  ['Negombo', 7.2080, 79.8380, ['negombo']],
+  ['Kandy', 7.2906, 80.6337, ['kandy']],
+  ['Galle', 6.0535, 80.2210, ['galle']],
+  ['Kurunegala', 7.4863, 80.3623, ['kurunegala']],
+  ['Ella', 6.8667, 81.0466, ['ella']]
+];
+function geocode(text) {
+  const s = String(text || '').toLowerCase();
+  const hit = PLACES.find(p => p[3].some(k => s.includes(k))) || PLACES[4];
+  let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 1000;
+  return { lat: +(hit[1] + (h % 20 - 10) * 0.0004).toFixed(5), lng: +(hit[2] + (Math.floor(h / 20) % 20 - 10) * 0.0004).toFixed(5), place: hit[0] };
+}
+function km(a, b) {
+  if (!a || !b || a.lat == null || b.lat == null) return null;
+  const R = 6371, r = x => x * Math.PI / 180; const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
 const SERVICE_PARTNER = { hotels: 'hotel', food: 'restaurant', catering: 'caterer', rentals: 'rental' };
 
 const DEFAULT_SETTINGS = {
@@ -56,7 +94,8 @@ const DEFAULT_SETTINGS = {
   fees: { flight_service: 1500, food_delivery: 150, food_service: 60, cod_fee: 100, cancel_credit: 200, driver_food_pay: 250, late_credit: 150 },
   pass_price: 549,
   usd_rate: 300,
-  support_target_min: 3
+  support_target_min: 3,
+  max_hours: 10
 };
 
-module.exports = { AP, DEST, AIR, FLIGHT_ADDONS, RIDES, SIZES, SPEEDS, OCCASIONS, STYLES, DRIVER_DAY, CDW_DAY, FLOWS, FINAL, STATUS_LABEL, TRANS, SERVICE_PARTNER, DEFAULT_SETTINGS };
+module.exports = { PLACES, geocode, km, AP, DEST, AIR, FLIGHT_ADDONS, RIDES, SIZES, SPEEDS, OCCASIONS, STYLES, DRIVER_DAY, CDW_DAY, FLOWS, FINAL, STATUS_LABEL, TRANS, SERVICE_PARTNER, DEFAULT_SETTINGS };
