@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%234b3fd1%22/%3E%3Cpath d=%22M13 4L6 13h5l-1 7 7-9h-5z%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d7a3e">
+<title>Serendi Driver</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+Sinhala:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/ui.css">
+<style>
+/* Driver app: a dashboard-mounted phone. Huge targets, one job at a time, online switch always in reach. */
+.top{position:sticky;top:0;z-index:5;background:#123d22;color:#fff;padding:14px max(16px,calc((100% - 620px)/2)) 0}
+.top h1{font-size:19px}
+.top small{opacity:.85;font-size:13px}
+.top .ib{width:44px;height:44px;border:0;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center}
+.onl{display:flex;align-items:center;gap:10px;margin-top:12px;background:rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;font-weight:700}
+.nav{display:flex;gap:4px;margin-top:10px}
+.nav button{flex:1;border:0;background:transparent;color:rgba(255,255,255,.8);font-weight:700;font-size:15px;min-height:46px;border-bottom:3px solid transparent}
+.nav button.on{color:#fff;border-bottom-color:var(--accent)}
+.wrap{max-width:620px;margin:0 auto;padding:16px}
+.job{background:var(--app);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
+.job.pri{border:2px solid var(--accent)}
+.job h3{font-size:17px}
+.job .pay{font-size:24px;font-weight:800;white-space:nowrap}
+.job .route{margin:10px 0;padding-left:14px;border-left:3px solid var(--line);font-size:14.5px}
+.job .route div+div{margin-top:6px}
+.job .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.job .acts .btn{flex:1;min-width:150px;width:auto;min-height:54px;font-size:16px}
+.ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
+.off{text-align:center;padding:48px 16px}
+.off .ic{margin:0 auto 12px;width:72px;height:72px;border-radius:50%;background:var(--tint);color:var(--mute)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.kv div{background:var(--app);border:1px solid var(--line);border-radius:16px;padding:14px}
+.kv b{display:block;font-size:24px;white-space:nowrap}
+.lang{display:flex;gap:4px}
+.lang button{border:0;border-radius:9px;background:rgba(255,255,255,.12);color:#fff;font-weight:700;min-height:36px;padding:0 9px;font-size:13px}
+.lang button.on{background:#fff;color:#123d22}
+.confirm{background:color-mix(in srgb,var(--bad) 10%,var(--app));border-radius:14px;padding:12px;margin-top:10px;font-size:14px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/core.js"></script>
+<script>
+{
+const { icon, esc, api } = SR;
+const L = {
+  en: { online: 'You are online', offline: 'You are offline', goon: 'Go online to receive rides and deliveries.', jobs: 'New jobs', mine: 'My jobs', earn: 'Earnings', accept: 'Accept', cancel: 'Cancel job', none: 'No jobs nearby right now. Keep the app open.', today: 'Today', jobsToday: 'Jobs today', total: 'All time', youkeep: 'You keep', collect: 'Collect cash', pickup: 'Pickup', drop: 'Drop-off', sure: 'Cancel this job? The customer gets a Rs 200 credit and goes first in line for the next driver. Frequent cancellations lower your priority.', yes: 'Yes, cancel', no: 'Keep the job' },
+  si: { online: 'ඔබ සබැඳිව සිටී', offline: 'ඔබ නොබැඳිව සිටී', goon: 'ගමන් සහ බෙදාහැරීම් ලබා ගැනීමට සබැඳි වන්න.', jobs: 'නව කාර්යයන්', mine: 'මගේ කාර්යයන්', earn: 'ඉපැයීම්', accept: 'පිළිගන්න', cancel: 'කාර්යය අවලංගු කරන්න', none: 'දැනට ළඟ කාර්යයන් නැත.', today: 'අද', jobsToday: 'අද කාර්යයන්', total: 'මුළු', youkeep: 'ඔබට ලැබේ', collect: 'මුදල් ලබාගන්න', pickup: 'ලබාගන්නා ස්ථානය', drop: 'බාරදෙන ස්ථානය', sure: 'මෙම කාර්යය අවලංගු කරනවාද? පාරිභෝගිකයාට රු. 200 ක ණයක් ලැබේ.', yes: 'ඔව්, අවලංගු කරන්න', no: 'කාර්යය තබාගන්න' },
+  ta: { online: 'நீங்கள் ஆன்லைனில் உள்ளீர்கள்', offline: 'நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', goon: 'சவாரிகள் மற்றும் டெலிவரிகளைப் பெற ஆன்லைனுக்கு வாருங்கள்.', jobs: 'புதிய வேலைகள்', mine: 'என் வேலைகள்', earn: 'வருமானம்', accept: 'ஏற்றுக்கொள்', cancel: 'வேலையை ரத்து செய்', none: 'இப்போது அருகில் வேலைகள் இல்லை.', today: 'இன்று', jobsToday: 'இன்றைய வேலைகள்', total: 'மொத்தம்', youkeep: 'உங்களுக்கு', collect: 'பணம் வசூலிக்கவும்', pickup: 'ஏற்றும் இடம்', drop: 'இறக்கும் இடம்', sure: 'இந்த வேலையை ரத்து செய்யவா? வாடிக்கையாளருக்கு ரூ. 200 கடன் கிடைக்கும்.', yes: 'ஆம், ரத்து செய்', no: 'வேலையை வைத்துக்கொள்' }
+};
+const S = { me: null, tab: 'jobs', pool: [], mine: [], earn: null, lang: 'en', confirm: null };
+const t = k => (L[S.lang] && L[S.lang][k]) || L.en[k];
+const root = document.getElementById('app');
+const money = n => SR.fmt(n);
+function route(o) {
+  const d = o.details || {};
+  if (o.service === 'rides') return [d.from, d.to];
+  if (o.service === 'delivery') return [d.from, d.to];
+  if (o.service === 'food') return [`${o.partner_name}, ${o.partner_area || ''}`, d.address];
+  return ['', ''];
+}
+function card(o, mine) {
+  const sv = SR.SVC[o.service]; const [a, b] = route(o); const d = o.details || {};
+  const acts = mine ? (o.actions || []).filter(x => x.by.includes('driver')) : [];
+  const cash = o.pay_method === 'cash' ? o.amount : 0; const cod = d.cod ? d.cod_amount : 0;
+  const waitFood = mine && o.service === 'food' && ['accepted', 'preparing'].includes(o.status);
+  return `<article class="job${o.priority && !mine ? ' pri' : ''}"><div class="row"><span class="ic" style="background:color-mix(in srgb,${sv.c} 14%,var(--app));color:${sv.c}">${icon(sv.i, 24)}</span><div class="grow"><h3>${esc(o.title)}</h3><span class="muted">${esc(o.ref)} · ${esc(o.customer_name)}${o.service === 'rides' ? ' · needs ' + esc(d.vehicle || 'car') : ''}</span></div><div style="text-align:right"><div class="pay">${money(o.driver_pay)}</div><span class="muted">${t('youkeep')}</span></div></div>
+${o.priority && !mine ? '<p style="margin:8px 0 0"><span class="pill warn">Priority: a driver cancelled on this customer</span></p>' : ''}
+<div class="route"><div><span class="muted">${t('pickup')}</span><br><b>${esc(a || '')}</b></div><div><span class="muted">${t('drop')}</span><br><b>${esc(b || '')}</b></div></div>
+${o.service === 'food' ? `<div class="muted">${(d.items || []).map(i => `${i.qty} × ${esc(i.name)}`).join(', ')}</div>` : ''}
+${cash || cod ? `<p style="margin:8px 0 0"><span class="pill warn">${t('collect')}: ${money(cash + cod)}</span></p>` : ''}
+${mine ? `<p style="margin:8px 0 0"><span class="pill">${esc(o.status_label)}</span>${waitFood ? ' <span class="muted">Wait for the kitchen to mark it ready</span>' : ''}</p>` : ''}
+<div class="acts">${mine ? acts.map(x => `<button class="btn ok" data-act="step" data-id="${o.id}" data-to="${x.to}">${esc(x.label)}</button>`).join('') + (['accepted', 'arrived', 'preparing', 'ready'].includes(o.status) ? `<button class="btn bad" data-act="ask" data-id="${o.id}">${t('cancel')}</button>` : '')
+  : `<button class="btn ok" data-act="accept" data-id="${o.id}">${t('accept')} · ${money(o.driver_pay)}</button>`}</div>
+${S.confirm === o.id ? `<div class="confirm">${t('sure')}<div class="acts"><button class="btn bad" data-act="release" data-id="${o.id}">${t('yes')}</button><button class="btn ghost" data-act="keep">${t('no')}</button></div></div>` : ''}</article>`;
+}
+function view() {
+  const m = S.me; let body = '';
+  if (S.tab === 'jobs') body = !m.online ? `<div class="off"><div class="ic">${icon('power', 32)}</div><h2 style="font-size:20px">${t('offline')}</h2><p class="muted">${t('goon')}</p></div>` : S.pool.length ? S.pool.map(o => card(o, false)).join('') : `<p class="empty">${t('none')}</p>`;
+  if (S.tab === 'mine') body = S.mine.length ? S.mine.map(o => card(o, true)).join('') : `<p class="empty">${t('none')}</p>`;
+  if (S.tab === 'earn') { const e = S.earn; body = e ? `<div class="kv"><div><span class="muted">${t('today')}</span><b>${money(e.today)}</b></div><div><span class="muted">${t('jobsToday')}</span><b>${e.today_jobs}</b></div><div><span class="muted">${t('total')}</span><b>${money(e.total)}</b></div><div><span class="muted">Serendi commission</span><b>${Math.round(e.commission * 100)}%</b></div></div><div class="card" style="margin-top:14px"><b>Weekly payout</b><p class="muted" style="margin:4px 0 0">Earnings are paid to your bank every Monday. Accident cover is included while you are online.</p></div>` : '<p class="empty">Loading…</p>'; }
+  root.innerHTML = `<header class="top"><div class="row"><div class="grow"><small>Serendi driver · ${esc(m.vehicle || '')} · ${esc(m.plate || '')}</small><h1>${esc(m.name)}</h1></div><div class="lang">${[['en', 'EN'], ['si', 'සිං'], ['ta', 'தமி']].map(([k, l]) => `<button class="${S.lang === k ? 'on' : ''}" data-act="lang" data-a="${k}" aria-label="${k}">${l}</button>`).join('')}</div><button class="ib" data-act="out" aria-label="Sign out">${icon('logout', 20)}</button></div>
+<label class="onl"><span class="grow">${m.online ? t('online') : t('offline')}</span><span class="switch"><input type="checkbox" data-act="online"${m.online ? ' checked' : ''} aria-label="Online"><i></i></span></label>
+<nav class="nav">${[['jobs', t('jobs') + (m.online && S.pool.length ? ` (${S.pool.length})` : '')], ['mine', t('mine') + (S.mine.length ? ` (${S.mine.length})` : '')], ['earn', t('earn')]].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-a="${k}">${l}</button>`).join('')}</nav></header><main class="wrap">${body}</main>`;
+}
+async function loadJobs() { const r = await api('/driver/jobs'); S.pool = r.pool; S.mine = r.mine; }
+root.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return; const a = b.dataset.act;
+  try {
+    if (a === 'tab') { S.tab = b.dataset.a; if (S.tab === 'earn') S.earn = await api('/driver/earnings'); view(); }
+    if (a === 'lang') { S.lang = b.dataset.a; api('/me/lang', { lang: S.lang }).catch(() => {}); view(); }
+    if (a === 'accept') { b.disabled = true; const o = await api(`/driver/jobs/${b.dataset.id}/accept`, {}); await loadJobs(); S.tab = 'mine'; view(); SR.toast(`Job ${o.ref} is yours`); }
+    if (a === 'step') { b.disabled = true; const o = await api(`/orders/${b.dataset.id}/status`, { to: b.dataset.to }); await loadJobs(); view(); SR.toast(`${o.ref}: ${o.status_label}`); }
+    if (a === 'ask') { S.confirm = +b.dataset.id; view(); }
+    if (a === 'keep') { S.confirm = null; view(); }
+    if (a === 'release') { await api(`/driver/jobs/${b.dataset.id}/release`, {}); S.confirm = null; await loadJobs(); view(); SR.toast('Job cancelled. The customer was credited and rematched.'); }
+    if (a === 'out') SR.logout();
+  } catch (er) { SR.toast(er.message); await loadJobs(); view(); }
+});
+root.addEventListener('change', async e => { if (e.target.dataset.act !== 'online') return; try { await api('/driver/online', { online: e.target.checked }); S.me.online = e.target.checked; await loadJobs(); view(); } catch (er) { SR.toast(er.message); } });
+async function boot() {
+  SR.init('driver');
+  try { S.me = await api('/me'); } catch (e) { S.me = null; }
+  if (!S.me || S.me.role !== 'driver') { await SR.login(root, { app: 'driver', roles: ['driver'], title: 'Driver sign-in', sub: 'Rides, food pickups and parcels. Keep more of every fare.' }); S.me = await api('/me'); }
+  S.lang = S.me.lang || 'en'; await loadJobs(); view();
+  SR.connect({
+    jobs: async () => { const before = S.pool.length; await loadJobs(); if (S.me.online && S.pool.length > before) { SR.toast('New job nearby'); try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} } view(); },
+    order: async () => { await loadJobs(); view(); },
+    reset: () => SR.logout()
+  });
+}
+boot();
+}
+</script>
+</body>
+</html>

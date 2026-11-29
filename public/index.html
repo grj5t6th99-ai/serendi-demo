@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%234b3fd1%22/%3E%3Cpath d=%22M13 4L6 13h5l-1 7 7-9h-5z%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serendi Live Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/ui.css">
+<style>
+/* Demo hub: a printed show programme. Violet band with the four apps as tickets, the script beneath. */
+.band{background:var(--brand);color:#fff;padding:clamp(28px,5vw,64px) max(5vw,16px) clamp(36px,5vw,72px)}
+.in{max-width:1180px;margin:0 auto}
+.band .brand{display:flex;align-items:center;gap:10px;margin-bottom:26px;font-weight:700}
+.band h1{font-size:clamp(34px,5vw,52px);letter-spacing:-.02em;max-width:18ch;text-wrap:balance}
+.band p{max-width:62ch;font-size:17px;opacity:.92;margin:12px 0 0}
+.apps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:-40px;padding:0 max(5vw,16px)}
+.app{background:var(--app);border:1px solid var(--line);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);box-shadow:0 10px 30px rgba(30,20,90,.12)}
+.app .ic{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;color:#fff}
+.app h2{font-size:19px}
+.app p{margin:0;font-size:14px;color:var(--mute);flex:1}
+.app span.go{font-weight:700;color:var(--brand2)}
+.sec{padding:36px max(5vw,16px)}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px}
+ol.script{margin:0;padding-left:22px}
+ol.script li{margin-bottom:12px}
+ol.script b{display:block}
+h3{font-size:20px;margin-bottom:12px}
+@media(max-width:980px){.apps{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.apps{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in"><div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg> Serendi by Global Travel Zone</div>
+<h1>One platform, four apps, live in front of you</h1>
+<p>Book in the customer app and watch the order arrive at the partner, the driver and the operations team in real time. Seven services: flights, hotels, food, rides, catering, rentals and parcels.</p></div></header>
+<nav class="apps" aria-label="Apps">
+  <a class="app" href="/customer/" target="_blank" rel="noopener"><span class="ic" style="background:#4b3fd1"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg></span><h2>Customer app</h2><p>All seven services, wallet, rewards, support chat. English, Sinhala and Tamil. Sign in as Nimal.</p><span class="go">Open →</span></a>
+  <a class="app" href="/partner/" target="_blank" rel="noopener"><span class="ic" style="background:#d9480f"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l2-5h14l2 5M3 9h18v11H3zM9 20v-6h6v6"/></svg></span><h2>Partner app</h2><p>Hotels, restaurants, caterers and rental firms accept orders, edit menus and prices, see earnings.</p><span class="go">Open →</span></a>
+  <a class="app" href="/driver/" target="_blank" rel="noopener"><span class="ic" style="background:#1d7a3e"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16v-4l2-5h12l2 5v4zM4 12h16M7.5 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM16.5 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg></span><h2>Driver app</h2><p>Go online, take rides, food pickups and parcels, move each job to done, track earnings.</p><span class="go">Open →</span></a>
+  <a class="app" href="/admin/" target="_blank" rel="noopener"><span class="ic" style="background:#17142e"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><h2>Admin console</h2><p>Live dashboard, every order, travel desk bookings, partners, drivers, support inbox, pricing.</p><span class="go">Open →</span></a>
+</nav>
+<section class="sec"><div class="in two">
+  <div><h3>A five-minute demo script</h3><ol class="script">
+    <li><b>Open the four apps in four tabs or devices.</b>Sign in with the one-tap demo accounts. The code for any number is 123456.</li>
+    <li><b>Order food.</b>Customer app → Food → Amma's Kitchen → add crab curry → View cart → Place order. It appears instantly in the partner app (sign in as Amma's Kitchen) and the admin console.</li>
+    <li><b>Cook and dispatch.</b>Partner: Accept order → Start cooking. The job appears in the driver app (Kasun Silva). Driver: Accept. Partner: Ready for pickup. Driver: Picked up → Delivered. The customer sees every step live.</li>
+    <li><b>Show the Serendi Promise.</b>Book a Car ride. Driver Ruwan accepts, then taps Cancel job. The customer gets a Rs 200 credit and goes to the top of the queue for the next driver.</li>
+    <li><b>Book a wedding.</b>Catering → Wedding → 150 guests → Get 3 quotes → Choose → Pay deposit. The caterer confirms in the partner app and the customer's event planner updates.</li>
+    <li><b>Serve a walk-in traveller.</b>Admin console → Travel desk → book a Dubai flight for Sarah (+447700900123). Then issue the e-ticket from Orders.</li>
+    <li><b>Run the business.</b>Dashboard numbers move with every order. Change a commission in Settings, pause a partner, answer a support chat.</li>
+  </ol></div>
+  <div><h3>Demo accounts</h3><div class="card scroll" style="padding:0"><table><thead><tr><th>Account</th><th>Role</th><th>Phone</th></tr></thead><tbody id="acc"><tr><td colspan="3" class="muted">Loading…</td></tr></tbody></table></div>
+  <p class="muted" style="margin-top:10px">Any other phone number signs up as a new customer with a Rs 2,000 welcome credit. Payments are simulated. Businesses, prices and fares are samples. Admin → Settings → Reset demo puts everything back.</p></div>
+</div></section>
+<script>
+{
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+fetch('/api/demo-accounts').then(r => r.json()).then(rows => {
+  document.getElementById('acc').innerHTML = rows.map(a => `<tr><td><b>${esc(a.partner || a.name)}</b></td><td>${esc(a.partner ? a.type + ' partner' : a.role === 'driver' ? a.vehicle + ' driver' : a.role === 'agent' ? 'travel desk agent' : a.role)}</td><td>${esc(a.phone)}</td></tr>`).join('');
+}).catch(() => { document.getElementById('acc').innerHTML = '<tr><td colspan="3">Could not load accounts.</td></tr>'; });
+}
+</script>
+</body>
+</html>

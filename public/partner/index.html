@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%234b3fd1%22/%3E%3Cpath d=%22M13 4L6 13h5l-1 7 7-9h-5z%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4b3fd1">
+<title>Serendi Partner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/ui.css">
+<style>
+/* Partner app: the counter-top tablet of a hotel desk or restaurant pass. Order tickets first, big action buttons. */
+.top{position:sticky;top:0;z-index:5;background:var(--brand);color:#fff;padding:14px max(16px,calc((100% - 760px)/2)) 0}
+.top .row{gap:10px}
+.top h1{font-size:20px}
+.top small{opacity:.85;font-size:13px}
+.top .ib{width:44px;height:44px;border:0;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center}
+.openbox{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;background:rgba(255,255,255,.14);border-radius:12px;padding:6px 10px}
+.nav{display:flex;gap:4px;margin-top:12px}
+.nav button{flex:1;border:0;background:transparent;color:rgba(255,255,255,.82);font-weight:700;font-size:15px;min-height:46px;border-bottom:3px solid transparent}
+.nav button.on{color:#fff;border-bottom-color:var(--accent)}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+.seg{margin-bottom:14px}
+.tk{background:var(--app);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
+.tk.new{border:2px solid var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}
+.tk h3{font-size:17px}
+.tk ul{margin:8px 0;padding-left:18px}
+.tk .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tk .acts .btn{flex:1;min-width:140px;width:auto}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kv div{background:var(--app);border:1px solid var(--line);border-radius:16px;padding:14px}
+.kv b{display:block;font-size:24px;white-space:nowrap}
+.it{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.it .nm{flex:1 1 180px}
+.it input{width:120px;min-height:42px}
+.add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;margin-top:14px}
+@media(max-width:520px){.add{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/core.js"></script>
+<script>
+{
+const { icon, esc, api, dd } = SR;
+const S = { me: null, tab: 'orders', seg: 'new', orders: [], items: [], earn: null, fresh: new Set() };
+const root = document.getElementById('app');
+const money = n => SR.fmt(n);
+const NEWST = ['pending', 'placed', 'booked'];
+const ENDED = ['completed', 'delivered', 'returned', 'cancelled', 'rejected'];
+const KIND = { hotel: ['Rooms', 'room'], restaurant: ['Menu', 'dish'], caterer: ['Packages', 'package'], rental: ['Vehicles', 'vehicle'] };
+
+function detail(o) {
+  const d = o.details || {};
+  if (o.service === 'food') return `<ul>${(d.items || []).map(i => `<li>${i.qty} × ${esc(i.name)}</li>`).join('')}</ul><div class="muted">Deliver to ${esc(d.address || '')}${o.driver_name ? ` · Rider: <b>${esc(o.driver_name)}</b> (${esc(o.driver_plate || '')})` : o.status === 'placed' ? '' : ' · Matching a rider'}</div>`;
+  if (o.service === 'hotels') return `<div class="muted">${esc(d.room || '')} · ${dd(d.in)} to ${dd(d.out)} · ${d.nights || ''} night(s) · ${d.guests || 2} guests</div>`;
+  if (o.service === 'catering') return `<div class="muted">${esc(d.occ)} · <b>${d.guests} guests</b> · ${esc(d.style)} · ${dd(d.date)} · ${esc(d.venue)}</div><div class="muted">Per plate ${money(d.per_plate || 0)} · Event total ${money(d.total || 0)} · Deposit paid ${money(o.amount)}</div>`;
+  if (o.service === 'rentals') return `<div class="muted">${esc(d.vehicle || '')} · ${d.mode === 'self' ? 'Self-drive' : 'With driver'} · ${dd(d.from)} to ${dd(d.to)} · ${esc(d.loc || '')}</div>${d.mode === 'self' ? '<div class="muted">Licence, IDP and AA Ceylon permit uploaded. Check originals at handover.</div>' : ''}`;
+  return `<div class="muted">${esc(o.sub)}</div>`;
+}
+function ticket(o) {
+  const acts = (o.actions || []).filter(a => a.by.includes('partner'));
+  const tone = ['cancelled', 'rejected'].includes(o.status) ? 'bad' : ENDED.includes(o.status) ? 'ok' : NEWST.includes(o.status) ? 'warn' : '';
+  return `<article class="tk${S.fresh.has(o.id) ? ' new' : ''}"><div class="row"><div class="grow"><span class="muted">${esc(o.ref)} · ${SR.when(o.created_at)}</span><h3>${esc(o.customer_name)}</h3></div><span class="pill ${tone}">${esc(o.status_label)}</span></div>
+${detail(o)}<div class="row" style="margin-top:8px"><span class="grow muted">${o.pay_method === 'cash' ? 'Customer pays cash to rider' : 'Paid in app'} · commission ${money(o.commission)}</span><span class="price">${money(o.amount)}</span></div>
+${acts.length ? `<div class="acts">${acts.map(a => `<button class="btn${a.to === 'rejected' ? ' bad' : ''}" data-act="step" data-id="${o.id}" data-to="${a.to}">${esc(a.label)}</button>`).join('')}</div>` : ''}</article>`;
+}
+function view() {
+  const p = S.me.partner; const kind = KIND[p.type];
+  const groups = { new: S.orders.filter(o => NEWST.includes(o.status)), active: S.orders.filter(o => !NEWST.includes(o.status) && !ENDED.includes(o.status)), done: S.orders.filter(o => ENDED.includes(o.status)) };
+  let body = '';
+  if (S.tab === 'orders') {
+    const list = groups[S.seg];
+    body = `<div class="seg" role="tablist">${[['new', 'New'], ['active', 'In progress'], ['done', 'Done']].map(([k, l]) => `<button class="${S.seg === k ? 'on' : ''}" data-act="seg" data-a="${k}" role="tab" aria-selected="${S.seg === k}">${l} (${groups[k].length})</button>`).join('')}</div>
+${list.length ? list.map(ticket).join('') : `<div class="empty">${S.seg === 'new' ? 'No new orders right now. Place one from the customer app and it appears here instantly.' : 'Nothing here yet.'}</div>`}`;
+  }
+  if (S.tab === 'catalog') {
+    body = `<div class="card"><h2 style="font-size:18px;margin-bottom:4px">${kind[0]}</h2><p class="muted" style="margin:0 0 6px">Changes reach the customer app straight away.</p>
+${S.items.map(i => `<div class="it"><div class="nm"><b>${esc(i.name)}</b>${i.meta && i.meta.k ? `<div class="muted">${esc(i.meta.k)}</div>` : ''}</div><label class="muted" for="p${i.id}">Rs</label><input id="p${i.id}" type="number" min="1" step="50" value="${i.price}"><button class="btn sm ghost" data-act="price" data-id="${i.id}">Save</button><label class="switch" title="Available"><input type="checkbox" data-act="avail" data-id="${i.id}"${i.available ? ' checked' : ''} aria-label="${esc(i.name)} available"><i></i></label></div>`).join('')}
+<form class="add" id="addf"><input id="an" placeholder="New ${kind[1]} name" required><input id="ap" type="number" min="1" placeholder="Price (Rs)" required><button class="btn sm" type="submit">${icon('plus', 16)} Add</button></form></div>`;
+  }
+  if (S.tab === 'earnings') {
+    const e = S.earn;
+    body = e ? `<div class="kv"><div><span class="muted">Orders</span><b>${e.orders}</b></div><div><span class="muted">Sales</span><b>${money(e.gross)}</b></div><div><span class="muted">Serendi commission (${Math.round(e.rate * 100)}%)</span><b>${money(e.commission)}</b></div><div><span class="muted">Your earnings</span><b style="color:var(--ok)">${money(e.net)}</b></div><div><span class="muted">Sales today</span><b>${money(e.today)}</b></div></div>
+<div class="card" style="margin-top:14px"><b>Payouts</b><p class="muted" style="margin:4px 0 0">${esc(e.payout)}. Your commission rate is written in your contract, and you are free to share it.</p></div>` : '<p class="empty">Loading…</p>';
+  }
+  root.innerHTML = `<header class="top"><div class="row"><div class="grow"><small>${esc(p.type)} partner · Serendi</small><h1>${esc(p.name)}</h1></div>
+${p.type === 'restaurant' ? `<label class="openbox"><span>${p.open ? 'Open' : 'Closed'}</span><span class="switch"><input type="checkbox" data-act="open"${p.open ? ' checked' : ''} aria-label="Accepting orders"><i></i></span></label>` : ''}
+<button class="ib" data-act="out" aria-label="Sign out">${icon('logout', 20)}</button></div>
+<nav class="nav">${[['orders', 'Orders' + (groups.new.length ? ` (${groups.new.length})` : '')], ['catalog', kind[0]], ['earnings', 'Earnings']].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-a="${k}">${l}</button>`).join('')}</nav></header>
+<main class="wrap">${body}</main>`;
+}
+async function load() { S.orders = await api('/partner/orders'); }
+root.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
+  const a = b.dataset.act;
+  try {
+    if (a === 'tab') { S.tab = b.dataset.a; if (S.tab === 'catalog') S.items = await api('/partner/items'); if (S.tab === 'earnings') S.earn = await api('/partner/earnings'); view(); }
+    if (a === 'seg') { S.seg = b.dataset.a; view(); }
+    if (a === 'step') { b.disabled = true; const o = await api(`/orders/${b.dataset.id}/status`, { to: b.dataset.to }); S.fresh.delete(o.id); upsert(o); if (!NEWST.includes(o.status) && S.seg === 'new' && !S.orders.some(x => NEWST.includes(x.status))) S.seg = 'active'; view(); SR.toast(`${o.ref}: ${o.status_label}`); }
+    if (a === 'price') { const v = document.getElementById('p' + b.dataset.id).value; await api('/partner/items/' + b.dataset.id, { price: +v }, 'PATCH'); S.items = await api('/partner/items'); SR.toast('Price updated'); view(); }
+    if (a === 'out') SR.logout();
+  } catch (er) { SR.toast(er.message); b.disabled = false; }
+});
+root.addEventListener('change', async e => {
+  const el = e.target; try {
+    if (el.dataset.act === 'avail') { await api('/partner/items/' + el.dataset.id, { available: el.checked }, 'PATCH'); S.items = await api('/partner/items'); SR.toast(el.checked ? 'Available again' : 'Marked unavailable'); view(); }
+    if (el.dataset.act === 'open') { await api('/partner/open', { open: el.checked }); S.me.partner.open = el.checked; SR.toast(el.checked ? 'You are open for orders' : 'Closed. Customers see you as closed.'); view(); }
+  } catch (er) { SR.toast(er.message); }
+});
+root.addEventListener('submit', async e => {
+  if (e.target.id !== 'addf') return; e.preventDefault();
+  try { await api('/partner/items', { name: document.getElementById('an').value, price: +document.getElementById('ap').value }); S.items = await api('/partner/items'); SR.toast('Added'); view(); } catch (er) { SR.toast(er.message); }
+});
+function upsert(o) { const i = S.orders.findIndex(x => x.id === o.id); if (i >= 0) S.orders[i] = o; else S.orders.unshift(o); }
+async function boot() {
+  SR.init('partner');
+  try { S.me = await api('/me'); } catch (e) { S.me = null; }
+  if (!S.me || S.me.role !== 'partner') { await SR.login(root, { app: 'partner', roles: ['partner'], title: 'Partner sign-in', sub: 'Hotels, restaurants, caterers and rental firms manage Serendi orders here.' }); S.me = await api('/me'); }
+  await load(); view();
+  SR.connect({
+    order: o => { const isNew = !S.orders.some(x => x.id === o.id); upsert(o); if (isNew && NEWST.includes(o.status)) { S.fresh.add(o.id); S.seg = 'new'; SR.toast(`New order ${o.ref} from ${o.customer_name}`); try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} } if (S.tab === 'orders') view(); else view(); },
+    reset: () => SR.logout()
+  });
+}
+boot();
+}
+</script>
+</body>
+</html>

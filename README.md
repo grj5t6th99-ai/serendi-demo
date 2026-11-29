@@ -1,0 +1,59 @@
+# Serendi by Global Travel Zone: live demo
+
+One back end, one database and four apps for the Serendi super app: flights, hotels, food, rides, catering, vehicle rentals and parcel delivery in Sri Lanka. Orders placed in the customer app reach the partner, driver and admin apps in real time.
+
+| App | URL | Who uses it |
+| --- | --- | --- |
+| Demo guide | `/` | Demo script and every demo login |
+| Customer app | `/customer/` | Travellers and locals. English, Sinhala, Tamil. LKR or USD |
+| Partner app | `/partner/` | Hotels, restaurants, caterers, rental firms |
+| Driver app | `/driver/` | Taxi drivers and delivery riders. English, Sinhala, Tamil |
+| Admin console | `/admin/` | Operations team and travel desk agents |
+
+Sign-in code for every number in the demo: **123456**. Each sign-in screen also has one-tap demo accounts.
+
+## What works
+
+- **All 7 services book for real**: prices come from the server, payments by card, LankaQR, wallet or cash (simulated), points earned on every order.
+- **Live order flow**: food goes restaurant → rider → customer; rides go driver → customer; hotel, catering and rental bookings wait for the partner to confirm; flights wait for the travel desk to issue the e-ticket.
+- **Serendi Promise built in**: locked ride fares; a Rs 200 credit and priority rematch when a driver cancels; a credit when food takes over 45 minutes; an all-in price before ordering; support chat answered from the admin console.
+- **Rentals follow Sri Lankan rules**: self-drive needs a licence, an International Driving Permit and an AA Ceylon permit uploaded before payment.
+- **Partner tools**: accept or decline orders, move them through each step, change prices, mark items sold out, open or close the restaurant, see earnings and commission.
+- **Driver tools**: go online, see and accept jobs, move each job to done, cancel (which triggers the Promise), see earnings.
+- **Admin console**: live dashboard, all orders with timelines, step and refund controls, travel desk booking for walk-in customers, partners (commission and pause), drivers, customers, support inbox, commission and fee settings, and a reset button.
+
+## Run it on your computer
+
+You need Node.js 18 or newer and PostgreSQL.
+
+```bash
+npm install
+createdb serendi            # or create the database in pgAdmin
+cp .env.example .env        # then edit DATABASE_URL if needed
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/serendi npm start
+```
+
+Open http://localhost:3000. The first start creates the tables and loads the demo data.
+
+## Put it online with Railway
+
+1. Push this folder to a new GitHub repository.
+2. In Railway: **New Project → Deploy from GitHub repo** and pick the repository.
+3. In the same project: **New → Database → PostgreSQL**.
+4. Open the app service → **Variables** and add `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, plus `JWT_SECRET` = any long random text.
+5. Under **Settings → Networking**, click **Generate Domain**. Open that link.
+
+To wipe the demo back to the start, use Admin console → Settings → Reset demo, or set `RESET_DEMO=1` for one deploy and then remove it.
+
+## How it is built
+
+- `server/index.js`: Express API, pricing, order rules, live updates with Socket.io
+- `server/catalog.js`: flights, ride types, parcel prices, status flows and who may move each step
+- `server/schema.sql`: PostgreSQL tables
+- `server/seed.js`: sample businesses, drivers, customers and two weeks of order history
+- `public/shared/`: shared styles and helpers (sign-in, API calls, icons)
+- `public/customer`, `public/partner`, `public/driver`, `public/admin`: the four apps
+
+## Before real customers
+
+This is a demo. Before launch you still need a real payment gateway (PayHere or Payments.lk), SMS one-time passwords, a live flight content provider, real maps and GPS tracking, native iOS and Android apps, privacy and security work for the Personal Data Protection Act, and SLTDA registration. All businesses, prices and fares in the demo are samples.

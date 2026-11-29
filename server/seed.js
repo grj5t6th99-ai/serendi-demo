@@ -1,0 +1,111 @@
+// Demo data: sample Sri Lankan businesses, drivers and customers. All names and prices are fictional samples.
+const { q, one } = require('./db');
+const { DEFAULT_SETTINGS, AIR, AP, DEST, RIDES } = require('./catalog');
+
+const HOTELS = [
+  ['Lagoon Breeze Villa', 'Negombo', 'sea', 18500, 4.6, '20 min from the airport', ['Pool', 'Free airport drop', 'Breakfast']],
+  ['Hill Mist Bungalow', 'Ella', 'hill', 22000, 4.8, 'Tea estate views', ['Breakfast', 'Fireplace', 'Hiking guide']],
+  ['Fort Courtyard House', 'Galle', 'fort', 31000, 4.7, 'Inside Galle Fort', ['Courtyard pool', 'Breakfast', 'Bicycles']],
+  ['Lion Rock Eco Lodge', 'Sigiriya', 'rock', 26500, 4.5, 'View of the rock', ['Safari desk', 'Breakfast', 'Pool']],
+  ['Marine Drive Suites', 'Colombo', 'city', 24000, 4.4, 'Business district', ['Gym', 'Meeting room', 'Free Wi-Fi']],
+  ['Temple Lake Residence', 'Kandy', 'hill', 19500, 4.6, 'Walk to the lake', ['Breakfast', 'Free Wi-Fi', 'Parking']],
+  ['Nilaveli Sands', 'Trincomalee', 'sea', 21000, 4.5, 'On the beach', ['Beachfront', 'Snorkel trips', 'Breakfast']],
+  ['Nallur Garden Stay', 'Jaffna', 'garden', 12500, 4.7, 'Family-run homestay', ['Home-cooked dinner', 'Bicycles', 'Free Wi-Fi']]
+];
+const ROOMS = [['Standard double', 1], ['Deluxe with view', 1.35], ['Family room', 1.6]];
+const RESTAURANTS = [
+  ["Amma's Kitchen", 'Colombo', 'Wellawatte', 'Jaffna Tamil', '25–35 min', 4.8, true, 18, [['Jaffna crab curry', 2400], ['String hoppers (10) and sothi', 650], ['Mutton varai', 1450], ['Vadai (2)', 240]]],
+  ['Kottu Lab', 'Colombo', 'Bambalapitiya', 'Kottu', '20–30 min', 4.6, false, 36, [['Chicken cheese kottu', 1650], ['Egg kottu', 1100], ['Dolphin kottu', 1900], ['Iced Milo', 450]]],
+  ['Hoppers & Co', 'Colombo', 'Colombo 7', 'Hoppers', '25–40 min', 4.7, true, 44, [['Egg hopper', 220], ['Plain hoppers (4)', 480], ['Lunu miris', 150], ['Chicken curry', 1250]]],
+  ['Pettah Biryani House', 'Colombo', 'Pettah', 'Biryani', '30–40 min', 4.5, false, 8, [['Chicken biryani', 1350], ['Mutton biryani', 1850], ['Watalappam', 380], ['Faluda', 520]]],
+  ['Lamprais Lane', 'Colombo', 'Dehiwala', 'Burgher', '30–45 min', 4.7, true, 28, [['Classic lamprais', 1950], ['Breudher slice', 350], ['Love cake slice', 420], ['Ginger beer', 300]]],
+  ['Rice & Curry Corner', 'Colombo', 'Nugegoda', 'Rice & curry', '20–30 min', 4.4, true, 95, [['Rice and curry, fish', 850], ['Rice and curry, vegetable', 650], ['Parippu and papadam', 350], ['Curd and treacle', 420]]]
+];
+const CATERERS = [
+  ['Ceylon Feast Caterers', 'Colombo', 2450, 4.7, ['Service staff', 'Crockery and cutlery', 'Live hopper station']],
+  ['Grand Kitchen Events', 'Colombo', 3100, 4.8, ['Staff and stewards', 'Buffet décor', 'Dessert table']],
+  ['Nalan Catering', 'Colombo', 2200, 4.6, ['Tamil and Muslim menus', 'Halal kitchen', 'Staff included']]
+];
+const RENTALS = [
+  ['Lanka Wheels', 'Negombo', 'BIA airport desk', 4.6, [['Suzuki Wagon R', 7500, 'Hatchback · 4 seats', false], ['Toyota Axio', 11000, 'Sedan · 4 seats', false], ['Toyota KDH', 18000, 'Van · 9 seats', false]]],
+  ['Tuk Tuk Adventures', 'Colombo', 'Colombo 3', 4.7, [['Bajaj tuk-tuk', 4500, '3 seats · self-drive only', true]]]
+];
+
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = a => a[Math.floor(rnd() * a.length)];
+
+async function run() {
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) await q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT (key) DO NOTHING', [k, JSON.stringify(v)]);
+
+  const partnerIds = { hotel: [], restaurant: [], caterer: [], rental: [] };
+  let pn = 1;
+  const addPartnerUser = async (pid, name) => q('INSERT INTO users(phone,name,role,partner_id) VALUES($1,$2,$3,$4)', ['+9477100' + String(pn++).padStart(4, '0'), name, 'partner', pid]);
+
+  let s = 0;
+  for (const [n, city, sc, p, r, tag, am] of HOTELS) {
+    const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', ['hotel', n, city, city, r, { sc, tag, am }]);
+    partnerIds.hotel.push(pr.id);
+    for (const [rn, m] of ROOMS) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'room', rn, Math.round(p * m / 100) * 100, s++, { note: 'Free cancellation until 48 hours before' }]);
+    await addPartnerUser(pr.id, n + ' front desk');
+  }
+  for (const [n, city, area, cu, t, r, local, h, menu] of RESTAURANTS) {
+    const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', ['restaurant', n, city, area, r, { cu, t, local, h }]);
+    partnerIds.restaurant.push(pr.id);
+    for (const [mn, mp] of menu) await q('INSERT INTO items(partner_id,kind,name,price,sort) VALUES($1,$2,$3,$4,$5)', [pr.id, 'menu', mn, mp, s++]);
+    await addPartnerUser(pr.id, n + ' manager');
+  }
+  for (const [n, city, pp, r, inc] of CATERERS) {
+    const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', ['caterer', n, city, city, r, { inc }]);
+    partnerIds.caterer.push(pr.id);
+    await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'package', 'Standard menu, per plate', pp, s++, { inc }]);
+    await addPartnerUser(pr.id, n + ' events team');
+  }
+  for (const [n, city, area, r, vs] of RENTALS) {
+    const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', ['rental', n, city, area, r, {}]);
+    partnerIds.rental.push(pr.id);
+    for (const [vn, vp, k, self] of vs) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'vehicle', vn, vp, s++, { k, self }]);
+    await addPartnerUser(pr.id, n + ' counter');
+  }
+
+  const nimal = await one("INSERT INTO users(phone,name,role,wallet,points,pass) VALUES('+94770000001','Nimal Perera','customer',18500,2340,false) RETURNING id");
+  const sarah = await one("INSERT INTO users(phone,name,role,wallet,points) VALUES('+447700900123','Sarah Collins','customer',0,0) RETURNING id");
+  const extra = [];
+  for (const [ph, nm] of [['+94770000002', 'Dilani Fernando'], ['+94770000003', 'Mohamed Rizan'], ['+94770000004', 'Tharshan Kumar'], ['+94770000005', 'Kavindi Jayasinghe']]) extra.push((await one('INSERT INTO users(phone,name,role,wallet,points) VALUES($1,$2,$3,5000,800) RETURNING id', [ph, nm, 'customer'])).id);
+  const drivers = [];
+  for (const [ph, nm, v, pl] of [['+94772000001', 'Ruwan Perera', 'car', 'CAB-4521'], ['+94772000002', 'Kasun Silva', 'bike', 'BCD-2231'], ['+94772000003', 'Fathima Rizwan', 'tuk', 'QA-7781'], ['+94772000004', 'Suresh Rajan', 'van', 'PE-3390']]) drivers.push((await one('INSERT INTO users(phone,name,role,vehicle,plate) VALUES($1,$2,$3,$4,$5) RETURNING id', [ph, nm, 'driver', v, pl])).id);
+  await q("INSERT INTO users(phone,name,role) VALUES('+94770000900','Operations Admin','admin'),('+94770000901','GTZ Travel Desk','agent')");
+
+  // History so the dashboards are not empty: completed orders over the last 14 days.
+  const customers = [nimal.id, sarah.id, ...extra];
+  const settings = DEFAULT_SETTINGS;
+  const mk = async (o, daysAgo) => {
+    const created = new Date(Date.now() - daysAgo * 864e5 - Math.floor(rnd() * 8) * 36e5);
+    const row = await one(`INSERT INTO orders(service,customer_id,partner_id,driver_id,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,created_at,updated_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$13) RETURNING id`, [o.service, o.customer, o.partner || null, o.driver || null, o.status, o.title, o.sub, o.amount, o.commission || 0, o.driver_pay || 0, o.pay || 'card', o.details || {}, created]);
+    await q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + row.id), row.id]);
+    await q('INSERT INTO order_events(order_id,status,note,actor,created_at) VALUES($1,$2,$3,$4,$5)', [row.id, o.status, 'Imported history', 'system', created]);
+  };
+  const menus = await q("SELECT i.*, p.name AS pname FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.kind='menu'");
+  const rooms = await q("SELECT i.*, p.name AS pname, p.city FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.kind='room'");
+  for (let d = 14; d >= 1; d--) {
+    const n = 3 + Math.floor(rnd() * 5);
+    for (let k = 0; k < n; k++) {
+      const c = pick(customers); const svc = pick(['food', 'food', 'food', 'rides', 'rides', 'rides', 'delivery', 'hotels', 'flights', 'rentals']);
+      if (svc === 'food') { const m = pick(menus); const amt = Number(m.price) * 2 + 210; await mk({ service: 'food', customer: c, partner: m.partner_id, driver: pick(drivers), status: 'delivered', title: m.pname, sub: '2 × ' + m.name, amount: amt, commission: Math.round((amt - 210) * settings.commission.food), driver_pay: settings.fees.driver_food_pay }, d); }
+      if (svc === 'rides') { const r = pick(RIDES); await mk({ service: 'rides', customer: c, driver: pick(drivers), status: 'completed', title: r.n + ' ride', sub: 'Colombo 03 → ' + pick(['Nugegoda', 'Rajagiriya', 'Mount Lavinia', 'Fort Railway Station', 'BIA Airport']), amount: r.p, commission: Math.round(r.p * settings.commission.rides), driver_pay: Math.round(r.p * (1 - settings.commission.rides)), pay: pick(['card', 'cash', 'wallet']) }, d); }
+      if (svc === 'delivery') { const amt = pick([570, 700, 1000, 1400]); await mk({ service: 'delivery', customer: c, driver: pick(drivers), status: 'delivered', title: 'Parcel to ' + pick(['Kandy', 'Galle', 'Kurunegala', 'Negombo']), sub: 'Small, up to 5 kg · Same day', amount: amt, commission: Math.round(amt * 0.15), driver_pay: Math.round(amt * 0.85) }, d); }
+      if (svc === 'hotels') { const r = pick(rooms); const amt = Number(r.price) * 2; await mk({ service: 'hotels', customer: c, partner: r.partner_id, status: 'completed', title: r.pname + ', ' + r.city, sub: r.name + ' · 2 nights', amount: amt, commission: Math.round(amt * settings.commission.hotels) }, d); }
+      if (svc === 'flights') { const a = pick(AIR); const to = pick(Object.keys(DEST)); const amt = Math.round(DEST[to].p * a.m) + settings.fees.flight_service; await mk({ service: 'flights', customer: c, status: 'completed', title: `CMB → ${to}, ${a.n}`, sub: '1 traveller', amount: amt, commission: settings.fees.flight_service }, d); }
+      if (svc === 'rentals') { await mk({ service: 'rentals', customer: c, partner: partnerIds.rental[0], status: 'returned', title: 'Toyota Axio with driver', sub: '3 days · BIA', amount: (11000 + 4500) * 3, commission: Math.round((11000 + 4500) * 3 * 0.15) }, d); }
+    }
+  }
+  // Nimal's upcoming trip, matching the customer app home screen.
+  const hill = rooms.find(r => r.pname === 'Hill Mist Bungalow');
+  await mk({ service: 'hotels', customer: nimal.id, partner: hill.partner_id, status: 'confirmed', title: 'Hill Mist Bungalow, Ella', sub: 'Standard double · 13 to 15 Dec · 2 nights', amount: 44000, commission: 6600, details: { in: '2026-12-13', out: '2026-12-15', room: 'Standard double' } }, 0);
+  await mk({ service: 'rentals', customer: nimal.id, partner: partnerIds.rental[0], status: 'confirmed', title: 'Toyota Axio with driver', sub: '13 to 15 Dec · Kandy pickup', amount: 46500, commission: 6975, details: { mode: 'driver', from: '2026-12-13', to: '2026-12-15' } }, 0);
+  await q("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES($1,20000,'topup','LankaQR top-up'),($1,-1500,'payment','Kottu Lab order')", [nimal.id]);
+  await q("INSERT INTO support(customer_id,from_role,author,body,created_at) VALUES($1,'customer','Nimal Perera','Can I change my Ella check-in to 2pm?', now() - interval '2 days'),($1,'admin','Serendi support','Done. The bungalow has noted a 2pm check-in for you.', now() - interval '2 days' + interval '2 minutes')", [nimal.id]);
+}
+
+module.exports = { run };

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%234b3fd1%22/%3E%3Cpath d=%22M13 4L6 13h5l-1 7 7-9h-5z%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4b3fd1">
+<title>Serendi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+Sinhala:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/ui.css">
+<link rel="stylesheet" href="/customer/app.css">
+</head>
+<body>
+<div class="stage">
+  <aside class="side">
+    <h1>Serendi</h1>
+    <p>by Global Travel Zone. All of Sri Lanka, one tap. This is the live customer app: every order you place here reaches the partner, driver and admin apps in real time.</p>
+    <div class="apps">
+      <a href="/partner/" target="_blank" rel="noopener">Partner app <span>hotels, restaurants</span></a>
+      <a href="/driver/" target="_blank" rel="noopener">Driver app <span>rides, deliveries</span></a>
+      <a href="/admin/" target="_blank" rel="noopener">Admin console <span>operations</span></a>
+      <a href="/" target="_blank" rel="noopener">Demo guide <span>logins, script</span></a>
+    </div>
+    <div class="seg" id="sideLang">
+      <button data-act="lang" data-a="en">English</button>
+      <button data-act="lang" data-a="si">සිංහල</button>
+      <button data-act="lang" data-a="ta">தமிழ்</button>
+    </div>
+    <p style="margin-top:14px"><small class="muted">Demo with sample businesses and prices. Payments are simulated. Sign-in code: 123456.</small></p>
+  </aside>
+  <div class="phone" id="phone">
+    <div class="sb" aria-hidden="true"><span id="clock">9:41</span><i></i></div>
+    <main id="view"></main>
+    <nav class="tabs hide" id="tabs" aria-label="Main"></nav>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/core.js"></script>
+<script src="/customer/app.js"></script>
+</body>
+</html>
