@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const { Server } = require('socket.io');
 const db = require('./db');
 const C = require('./catalog');
+const geo = require('./geo');
 const seed = require('./seed');
 const RX = require('./rx');
 const crypto = require('crypto');
@@ -25,6 +26,7 @@ const wrap = fn => (req, res) => fn(req, res).catch(e => { console.error(e); res
 const fail = (status, message) => { const e = new Error(message); e.status = status; e.expose = true; throw e; };
 const num = v => Number(v) || 0;
 const r2 = v => Math.round(v);
+const slTime = iso => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Colombo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const days = (a, b) => Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 864e5) || 1);
 const dd = s => { const p = String(s || '').split('-'); const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return p.length === 3 ? Number(p[2]) + ' ' + M[Number(p[1]) - 1] : String(s || ''); };
 const clean = (s, n = 120) => String(s || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
@@ -72,6 +74,17 @@ async function getOrder(id) {
   return shape(o, ev);
 }
 const inPool = o => !o.driver_id && ((o.service === 'rides' && o.status === 'requested') || (o.service === 'delivery' && o.status === 'placed') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status)) || (o.service === 'pharmacy' && ['paid', 'packing', 'ready'].includes(o.status)));
+// Airport rides booked with a flight follow the flight: cancelling the flight cancels and refunds rides not yet started.
+async function cancelTransfers(t, o, actor) {
+  if (o.service !== 'flights') return;
+  const kids = await t.q("SELECT * FROM orders WHERE (details->>'transfer_for')::int=$1 AND status IN ('requested','accepted') FOR UPDATE", [o.id]);
+  for (const k of kids) {
+    await t.q("UPDATE orders SET status='cancelled', updated_at=now() WHERE id=$1", [k.id]);
+    if (k.paid && k.pay_method !== 'cash') await walletMove(t, k.customer_id, num(k.amount), 'refund', 'Refund: ' + k.title, k.id);
+    await event(t, k.id, 'cancelled', `Flight ${o.ref} was cancelled, so this ride was cancelled and refunded`, actor);
+  }
+}
+async function emitTransfers(flightId) { for (const k of await db.q("SELECT id FROM orders WHERE (details->>'transfer_for')::int=$1", [flightId])) emitOrder(await getOrder(k.id), true); }
 function emitOrder(o, poolChanged) {
   io.to('user:' + o.customer_id).emit('order', o);
   if (o.partner_id) io.to('partner:' + o.partner_id).emit('order', o);
@@ -99,6 +112,18 @@ function shopFees(sub, pickup, drop, user) {
   if (small) lines.push([`Small order fee (under Rs ${S2.threshold.toLocaleString('en-US')})`, small]);
   return { lines, fee, small, rider, km: +k.toFixed(1) };
 }
+// Ride fare from road distance and time, per vehicle class.
+function rideFare(cls, rt) {
+  const P = SETTINGS.ride_pricing; const g = k => num(P[`${cls}_${k}`]);
+  const base = g('base'), dist = Math.round(g('km') * rt.km), time = Math.round(g('min') * rt.min);
+  const lines = [['Base fare', base], [`Distance, ${rt.km.toFixed(1)} km`, dist], [`Time, about ${rt.min} min`, time]];
+  let sub = base + dist + time;
+  if (sub < g('minfare')) { lines.push(['Minimum fare top-up', g('minfare') - sub]); sub = g('minfare'); }
+  const surge = Math.min(num(P.surge) || 1, num(P.surge_cap) || 2);
+  if (surge > 1.001) { const add = Math.round(sub * (surge - 1)); lines.push([`Busy-time price × ${surge}`, add]); sub += add; }
+  const round = Math.ceil(sub / 10) * 10 - sub; if (round) lines.push(['Rounding', round]);
+  return { lines, fare: sub + round };
+}
 // What Serendi keeps on an order: commission and fees it collects, minus what it pays the rider.
 function profitOf(service, commission, driverPay, d) {
   if (['rides', 'delivery'].includes(service)) return null; // set from amount at creation
@@ -110,11 +135,29 @@ async function quote(service, b, user, strict) {
   if (service === 'flights') {
     const from = b.from, to = b.to; if (!C.AP[from] || !C.AP[to] || from === to) fail(400, 'Pick two different airports');
     const a = C.AIR.find(x => x.c === b.airline); if (!a) fail(400, 'Pick a flight');
-    const pax = Math.min(9, Math.max(1, parseInt(b.pax) || 1));
+    const pax = Math.min(9, Math.max(1, parseInt(b.pax) || 1)); const AP = SETTINGS.airport;
+    const ret = b.trip === 'return';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) fail(400, 'Pick a departure date');
+    if (ret && (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.ret || '')) || b.ret < b.date)) fail(400, 'Pick a return date on or after the departure date');
     const other = to !== 'CMB' ? to : from; const base = (C.DEST[other] || { p: 60000 }).p * (to !== 'CMB' && from !== 'CMB' ? 1.4 : 1);
-    const fare = r2(base * a.m * pax); const lines = [[`Fare × ${pax}`, fare], [`Service fee × ${pax}`, fees.flight_service * pax]];
-    for (const [k, [label, price, per]] of Object.entries(C.FLIGHT_ADDONS)) if (b.addons && b.addons[k]) lines.push([label, per === 'pax' ? price * pax : price]);
-    return { lines, title: `${from} → ${to}, ${a.n}`, sub: `${dd(b.date)}, ${a.d} · ${pax} traveller${pax > 1 ? 's' : ''}`, commission: fees.flight_service * pax, details: { from, to, date: b.date, pax, airline: a.c, airline_name: a.n, dep: a.d, addons: b.addons || {} } };
+    const hrs = (C.DEST[other] || { h: 4 }).h + (a.m < 0.95 ? 3 : 0);
+    const fare = r2(base * a.m * pax * (ret ? AP.return_factor : 1));
+    const lines = [[`Fare${ret ? ', return' : ''} × ${pax}`, fare], [`Service fee × ${pax}`, fees.flight_service * pax]];
+    const legs = [{ from, to, date: b.date, dep: a.d }]; if (ret) legs.push({ from: to, to: from, date: b.ret, dep: a.r });
+    // Airport rides: one per leg that leaves from or lands at Colombo, each a real driver job.
+    const transfers = []; const addr = clean(b.address || 'Colombo 03', 80);
+    if (b.addons && b.addons.pickup) {
+      const home = C.geocode(addr), bia = C.geocode('BIA'); const veh = pax > 4 ? 'van' : 'car'; const rt = await geo.route(home, bia); const price = rideFare(veh, rt).fare;
+      for (const l of legs) {
+        const depAt = new Date(`${l.date}T${l.dep}:00+05:30`);
+        if (l.from === 'CMB') transfers.push({ dir: 'to_airport', at: new Date(depAt - AP.early_h * 36e5).toISOString(), from: addr, to: 'BIA airport', pickup: home, drop: bia, vehicle: veh, price, km: rt.km, min: rt.min, route: rt.coords, flight: `${a.c} ${l.from}→${l.to}` });
+        if (l.to === 'CMB') transfers.push({ dir: 'from_airport', at: new Date(+depAt + (hrs + 0.75) * 36e5).toISOString(), from: 'BIA airport, arrivals', to: addr, pickup: bia, drop: home, vehicle: veh, price, km: rt.km, min: rt.min, route: rt.coords.slice().reverse(), flight: `${a.c} ${l.from}→${l.to}` });
+      }
+      for (const x of transfers) lines.push([`Airport ride, ${x.dir === 'to_airport' ? 'to BIA' : 'from BIA'}, ${slTime(x.at)}${veh === 'van' ? ' (van)' : ''}`, x.price]);
+    }
+    for (const [k, [label, price, per]] of Object.entries(C.FLIGHT_ADDONS)) if (k !== 'pickup' && b.addons && b.addons[k]) lines.push([label, per === 'pax' ? price * pax : price]);
+    return { lines, title: `${from} ${ret ? '⇄' : '→'} ${to}, ${a.n}`, sub: ret ? `${dd(b.date)} to ${dd(b.ret)}, return · ${pax} traveller${pax > 1 ? 's' : ''}` : `${dd(b.date)}, ${a.d} · ${pax} traveller${pax > 1 ? 's' : ''}`, commission: fees.flight_service * pax,
+      details: { from, to, date: b.date, pax, airline: a.c, airline_name: a.n, dep: a.d, trip: ret ? 'return' : 'one_way', ret: ret ? b.ret : null, ret_dep: ret ? a.r : null, hours: hrs, address: addr, addons: b.addons || {}, transfers } };
   }
   if (service === 'hotels') {
     const room = await db.one("SELECT i.*, p.name AS pname, p.city, p.active, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.id=$1 AND i.kind='room'", [b.item_id]);
@@ -135,7 +178,9 @@ async function quote(service, b, user, strict) {
   }
   if (service === 'rides') {
     const r = C.RIDES[parseInt(b.type)]; if (!r) fail(400, 'Pick a vehicle');
-    return { lines: [['Locked fare', r.p]], title: `${r.n} ride`, sub: `${clean(b.from, 60)} → ${clean(b.to, 60)}`, commission: r2(r.p * com.rides), driver_pay: r2(r.p * (1 - com.rides)), details: { type: r.n, vehicle: r.vehicle, from: clean(b.from, 80), to: clean(b.to, 80), when: b.when === 'later' ? 'later' : 'now', pickup: C.geocode(b.from), drop: C.geocode(b.to) } };
+    const pickup = C.geocode(b.from), drop = C.geocode(b.to); const rt = await geo.route(pickup, drop);
+    const f = rideFare(r.k, rt);
+    return { lines: f.lines, label: 'Locked fare', title: `${r.n} ride`, sub: `${clean(b.from, 60)} → ${clean(b.to, 60)} · ${rt.km.toFixed(1)} km`, commission: r2(f.fare * com.rides), driver_pay: r2(f.fare * (1 - com.rides)), details: { type: r.n, vehicle: r.vehicle, from: clean(b.from, 80), to: clean(b.to, 80), when: b.when === 'later' ? 'later' : 'now', pickup, drop, km: rt.km, min: rt.min, route: rt.coords, route_source: rt.source } };
   }
   if (service === 'catering') {
     const pk = await db.one("SELECT i.*, p.name AS pname, p.active, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.partner_id=$1 AND i.kind='package' ORDER BY i.sort LIMIT 1", [b.partner_id]);
@@ -252,11 +297,15 @@ app.get('/api/catalog', wrap(async (req, res) => {
   const items = await db.q('SELECT i.id,i.partner_id,i.kind,i.name,i.price,i.meta,i.available FROM items i JOIN partners p ON p.id=i.partner_id WHERE p.active ORDER BY i.sort, i.id');
   const by = {}; for (const i of items) (by[i.partner_id] = by[i.partner_id] || []).push({ ...i, price: num(i.price) });
   const P = t => partners.filter(p => p.type === t).map(p => ({ ...p, rating: num(p.rating), items: by[p.id] || [] }));
-  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), delivery_pricing: SETTINGS.delivery_pricing, small_order: SETTINGS.small_order, rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
+  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), delivery_pricing: SETTINGS.delivery_pricing, small_order: SETTINGS.small_order, rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS, airport: SETTINGS.airport }, ride_pricing: SETTINGS.ride_pricing, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
 }));
 
 // ---------- orders ----------
-app.post('/api/quote', auth('customer', 'agent', 'admin'), wrap(async (req, res) => { const qt = await quote(req.body.service, req.body, req.user); res.json({ lines: qt.lines, total: total(qt), label: qt.label || 'Total', title: qt.title, sub: qt.sub, needs_rx: qt.needs_rx || [], rx_problem: qt.rx_problem || null }); }));
+app.post('/api/rides/estimate', auth('customer', 'agent', 'admin'), wrap(async (req, res) => {
+  const pickup = C.geocode(req.body.from), drop = C.geocode(req.body.to); const rt = await geo.route(pickup, drop);
+  res.json({ km: rt.km, min: rt.min, source: rt.source, pickup, drop, route: rt.coords, options: C.RIDES.map((r, i) => ({ type: i, n: r.n, fare: rideFare(r.k, rt).fare })) });
+}));
+app.post('/api/quote', auth('customer', 'agent', 'admin'), wrap(async (req, res) => { const qt = await quote(req.body.service, req.body, req.user); res.json({ lines: qt.lines, total: total(qt), label: qt.label || 'Total', title: qt.title, sub: qt.sub, needs_rx: qt.needs_rx || [], rx_problem: qt.rx_problem || null, details: qt.details && qt.details.transfers ? { transfers: qt.details.transfers.map(({ route, ...x }) => x) } : undefined }); }));
 app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res) => {
   let customer = req.user;
   if (req.user.role !== 'customer') {
@@ -266,6 +315,7 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
     if (customer.role !== 'customer') fail(400, 'That number is not a customer account');
   }
   const service = req.body.service; const qt = await quote(service, req.body, customer, true); const amt = total(qt);
+  const transfers = (qt.details && qt.details.transfers) || []; const tAmt = transfers.reduce((a, x) => a + x.price, 0); const childIds = [];
   const pay = ['card', 'qr', 'wallet', 'cash'].includes(req.body.pay) ? req.body.pay : 'card';
   if (pay === 'cash' && !['food', 'rides', 'delivery', 'pharmacy'].includes(service)) fail(400, 'Cash is only for food, rides, parcels and pharmacy');
   const id = await db.tx(async t => {
@@ -273,10 +323,20 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
     if (pay === 'wallet' && num(fresh.wallet) < amt) fail(400, 'Not enough wallet balance. Top up or pay by card.');
     const status = C.FLOWS[service][0];
     const o = await t.one(`INSERT INTO orders(service,customer_id,partner_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [service, customer.id, qt.partner_id || null, req.user.role !== 'customer' ? req.user.id : null, status, qt.title, qt.sub, amt, qt.commission || 0, qt.driver_pay || 0, pay, pay !== 'cash', { ...qt.details, lines: qt.lines }]);
-    const prof = ['rides', 'delivery'].includes(service) ? r2(amt - num(qt.driver_pay)) : profitOf(service, qt.commission || 0, qt.driver_pay || 0, qt.details || {});
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [service, customer.id, qt.partner_id || null, req.user.role !== 'customer' ? req.user.id : null, status, qt.title, qt.sub, amt - tAmt, qt.commission || 0, qt.driver_pay || 0, pay, pay !== 'cash', { ...qt.details, lines: qt.lines }]);
+    const prof = ['rides', 'delivery'].includes(service) ? r2(amt - tAmt - num(qt.driver_pay)) : profitOf(service, qt.commission || 0, qt.driver_pay || 0, qt.details || {});
     await t.q('UPDATE orders SET ref=$1, profit=$3 WHERE id=$2', ['SR' + (482000 + o.id), o.id, prof]);
-    if (pay === 'wallet') await walletMove(t, customer.id, -amt, 'payment', qt.title, o.id);
+    if (pay === 'wallet') await walletMove(t, customer.id, -amt, 'payment', qt.title + (transfers.length ? ' with airport rides' : ''), o.id);
+    for (const x of transfers) {
+      const com = r2(x.price * num(SETTINGS.commission.rides)); const ref0 = 'SR' + (482000 + o.id);
+      const c = await t.one(`INSERT INTO orders(service,customer_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,profit)
+        VALUES('rides',$1,$2,'requested',$3,$4,$5,$6,$7,$8,true,$9,$6) RETURNING id`, [customer.id, req.user.role !== 'customer' ? req.user.id : null, x.dir === 'to_airport' ? 'Airport ride to BIA' : 'Airport ride from BIA', `${x.from} → ${x.to} · ${slTime(x.at)}`, x.price, com, x.price - com, pay,
+        { type: x.vehicle === 'van' ? 'Van' : 'Car', vehicle: x.vehicle, from: x.from, to: x.to, when: 'later', scheduled_at: x.at, km: x.km, min: x.min, route: x.route, pickup: x.pickup, drop: x.drop, transfer_for: o.id, flight_ref: ref0, flight: x.flight, lines: [[`Airport ride, pre-booked with ${ref0}`, x.price]] }]);
+      await t.q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + c.id), c.id]);
+      await event(t, c.id, 'requested', `Pre-booked with flight ${ref0} for ${slTime(x.at)}`, req.user.role);
+      childIds.push(c.id);
+    }
+    if (childIds.length) await t.q("UPDATE orders SET details = details || jsonb_build_object('transfer_ids', $1::jsonb) WHERE id=$2", [JSON.stringify(childIds), o.id]);
     if (service === 'pharmacy' && qt.details.request_id) {
       const rq = await t.one("UPDATE rx_requests SET status='accepted', order_id=$1, updated_at=now() WHERE id=$2 AND status='quoted' RETURNING prescription_id", [o.id, qt.details.request_id]);
       if (!rq) fail(409, 'This quote is no longer open');
@@ -287,7 +347,9 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
     await event(t, o.id, status, req.user.role !== 'customer' ? 'Booked by ' + req.user.name : 'Placed in the app', req.user.role);
     return o.id;
   });
+  for (const c of childIds) emitOrder(await getOrder(c), true);
   const o = await getOrder(id); emitOrder(o, true); res.json(o);
+  if (childIds.length) setTimeout(() => dispatchTick().catch(() => {}), 1500);
 }));
 app.get('/api/orders/mine', auth('customer'), wrap(async (req, res) => { res.json((await db.q(ORDER_SQL + ' WHERE o.customer_id=$1 ORDER BY o.id DESC LIMIT 60', [req.user.id])).map(o => shape(o))); }));
 app.get('/api/orders/:id', auth(), wrap(async (req, res) => {
@@ -327,7 +389,9 @@ app.post('/api/orders/:id/cancel', auth('customer'), wrap(async (req, res) => {
     await t.q("UPDATE orders SET status='cancelled', updated_at=now() WHERE id=$1", [id]);
     if (o.paid && o.pay_method !== 'cash') await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id);
     await event(t, id, 'cancelled', o.paid && o.pay_method !== 'cash' ? 'Cancelled by customer. Refund sent to the wallet.' : 'Cancelled by customer', 'customer');
+    await cancelTransfers(t, o, 'customer');
   });
+  await emitTransfers(id);
   const o = await getOrder(id); emitOrder(o, true); res.json(o);
 }));
 
@@ -494,6 +558,7 @@ app.post('/api/driver/location', auth('driver'), wrap(async (req, res) => {
   const lat = Number(req.body.lat), lng = Number(req.body.lng);
   if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'Bad location');
   await db.q('UPDATE users SET lat=$1, lng=$2, loc_at=now() WHERE id=$3', [lat, lng, req.user.id]);
+  await trackPos(req.user.id, lat, lng);
   pingFleet(); res.json({ ok: true });
 }));
 app.get('/api/driver/jobs', auth('driver'), wrap(async (req, res) => {
@@ -508,7 +573,7 @@ app.post('/api/driver/jobs/:id/accept', auth('driver'), wrap(async (req, res) =>
   await db.tx(async t => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'Another driver took this job');
     const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
-    await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, updated_at=now() WHERE id=$3', [req.user.id, next, id]);
+    await t.q("UPDATE orders SET driver_id=$1, status=$2, priority=false, details = details - 'pickup_route', updated_at=now() WHERE id=$3", [req.user.id, next, id]);
     await event(t, id, next, `${req.user.name} accepted${req.user.plate ? ' · ' + req.user.plate : ''}`, req.user.name);
   });
   const o = await getOrder(id); emitOrder(o, true); res.json(o);
@@ -561,7 +626,9 @@ app.post('/api/admin/orders/:id/refund', staff, wrap(async (req, res) => {
     await t.q("UPDATE orders SET status='cancelled', updated_at=now() WHERE id=$1", [id]);
     if (o.paid && o.pay_method !== 'cash') await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id);
     await event(t, id, 'cancelled', `Cancelled and refunded by ${req.user.name}`, req.user.name);
+    await cancelTransfers(t, o, req.user.name);
   });
+  await emitTransfers(id);
   const o = await getOrder(id); emitOrder(o, true); res.json(o);
 }));
 app.get('/api/admin/partners', staff, wrap(async (req, res) => {
@@ -584,7 +651,7 @@ app.get('/api/admin/users', staff, wrap(async (req, res) => {
 app.patch('/api/admin/users/:id', auth('admin'), wrap(async (req, res) => { await db.q("UPDATE users SET active=$1 WHERE id=$2 AND role IN ('customer','driver')", [!!req.body.active, req.params.id]); res.json({ ok: true }); }));
 
 // ---------- fleet control ----------
-const ACTIVE_SQL = "o.status NOT IN ('completed','delivered','returned','cancelled','rejected')";
+const ACTIVE_SQL = "o.status NOT IN ('completed','delivered','returned','cancelled','rejected') AND NOT (o.status='accepted' AND o.details ? 'scheduled_at' AND (o.details->>'scheduled_at')::timestamptz > now() + interval '90 minutes')";
 function vehicleFits(o, v) { const d = o.details || {}; if (o.service === 'rides') return (d.vehicle || 'car') === v || (d.vehicle === 'car' && v === 'van'); return ['bike', 'tuk', 'car'].includes(v); }
 async function fleetData() {
   const drivers = await db.q(`SELECT u.id, u.name, u.phone, u.vehicle, u.plate, u.online, u.lat, u.lng, u.loc_at, u.sim, u.active, COALESCE(hh.h,0) AS hours_today,
@@ -600,7 +667,7 @@ async function fleetData() {
   const requests = pool.map(o => { const p = (o.details || {}).pickup || C.geocode(o.sub);
     const near = free.map(d => { const k = C.km(p, d); return { driver_id: d.id, name: d.name, vehicle: d.vehicle, plate: d.plate, km: +k.toFixed(1), eta: Math.round(k / 22 * 60) + 2, fits: vehicleFits(o, d.vehicle), tired: d.tired }; })
       .sort((a, b) => (b.fits - a.fits) || (a.tired - b.tired) || (a.km - b.km)).slice(0, 3);
-    return { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, driver_pay: num(o.driver_pay), profit: profitNow(o), trip_km: (o.details || {}).km || null, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
+    return { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, scheduled_at: (o.details || {}).scheduled_at || null, flight_ref: (o.details || {}).flight_ref || null, driver_pay: num(o.driver_pay), profit: profitNow(o), trip_km: (o.details || {}).km || null, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
   });
   return { drivers: D, requests, max_hours: max, updated: new Date().toISOString() };
 }
@@ -622,7 +689,7 @@ app.put('/api/admin/settings', auth('admin'), wrap(async (req, res) => {
   if (b.commission) { const c = {}; for (const k of Object.keys(C.FLOWS)) c[k] = Math.min(0.5, Math.max(0, num(b.commission[k] ?? SETTINGS.commission[k]))); await db.q("INSERT INTO settings(key,value) VALUES('commission',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(c)]); }
   if (b.fees) { const f = { ...SETTINGS.fees }; for (const k of Object.keys(f)) if (b.fees[k] !== undefined) f[k] = Math.max(0, num(b.fees[k])); await db.q("INSERT INTO settings(key,value) VALUES('fees',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(f)]); }
   if (b.rx_valid_days !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('rx_valid_days',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.min(180, Math.max(1, parseInt(b.rx_valid_days) || 30)))]);
-  for (const key of ['delivery_pricing', 'small_order', 'negotiation']) if (b[key]) { const v = { ...SETTINGS[key] }; for (const k of Object.keys(v)) if (b[key][k] !== undefined && b[key][k] !== '') v[k] = Math.max(0, num(b[key][k])); if (key === 'delivery_pricing') { v.rider_share = Math.min(1, v.rider_share); v.road_factor = Math.max(1, v.road_factor); } if (key === 'negotiation') { v.max_multiple = Math.max(1.1, v.max_multiple); v.ttl_min = Math.max(1, v.ttl_min); v.auto_pct = Math.min(1, v.auto_pct); } await db.q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2', [key, JSON.stringify(v)]); }
+  for (const key of ['delivery_pricing', 'small_order', 'negotiation', 'dispatch', 'airport', 'ride_pricing']) if (b[key]) { const v = { ...SETTINGS[key] }; for (const k of Object.keys(v)) if (b[key][k] !== undefined && b[key][k] !== '') v[k] = Math.max(0, num(b[key][k])); if (key === 'delivery_pricing') { v.rider_share = Math.min(1, v.rider_share); v.road_factor = Math.max(1, v.road_factor); } if (key === 'negotiation') { v.max_multiple = Math.max(1.1, v.max_multiple); v.ttl_min = Math.max(1, v.ttl_min); v.auto_pct = Math.min(1, v.auto_pct); } await db.q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2', [key, JSON.stringify(v)]); }
   if (b.pass_price !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('pass_price',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.max(0, num(b.pass_price)))]);
   await loadSettings(); io.emit('catalog'); res.json(SETTINGS);
 }));
@@ -642,6 +709,72 @@ io.on('connection', s => {
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 
+// ---------- live trip tracking ----------
+// Every position a driver sends while on a job is kept against that job, so operations can see the route live and afterwards.
+const MOVING = "o.service IN ('rides','delivery','food','pharmacy')";
+async function trackPos(driverId, lat, lng) {
+  const j = await db.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} AND ${MOVING} ORDER BY id DESC LIMIT 1`, [driverId]); if (!j) return;
+  const last = await db.one('SELECT lat, lng, at FROM trip_points WHERE order_id=$1 ORDER BY id DESC LIMIT 1', [j.id]);
+  if (last && C.km(last, { lat, lng }) < 0.03 && Date.now() - new Date(last.at) < 30000) return;
+  await db.q('INSERT INTO trip_points(order_id, driver_id, lat, lng) VALUES($1,$2,$3,$4)', [j.id, driverId, lat, lng]);
+}
+const onBoard = o => (o.service === 'rides' && o.status === 'on_trip') || (['delivery', 'food', 'pharmacy'].includes(o.service) && o.status === 'picked_up');
+// The road path a job follows: driver to pickup, then pickup to drop-off. Worked out once and kept on the order.
+async function pathFor(o, leg, from) {
+  const det = o.details || (o.details = {}); const key = leg === 'pk' ? 'pickup_route' : 'route';
+  if (Array.isArray(det[key]) && det[key].length > 1) return det[key];
+  const a = leg === 'pk' ? from : det.pickup, b = leg === 'pk' ? det.pickup : det.drop; if (!a || !b || a.lat == null) return null;
+  const r = await geo.route(a, b); if (!r) return null;
+  await db.q('UPDATE orders SET details = details || jsonb_build_object($1::text, $2::jsonb) WHERE id=$3', [key, JSON.stringify(r.coords), o.id]);
+  det[key] = r.coords; return r.coords;
+}
+async function trackData(o, viewer) {
+  const det = o.details || {}; const done = ['completed', 'delivered'].includes(o.status); const ended = ['cancelled', 'rejected'].includes(o.status); const ob = onBoard(o);
+  const base = { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: o.status_label, title: o.title, sub: o.sub, pickup: det.pickup || null, drop: det.drop || null, from: det.from || o.partner_name || '', to: det.to || det.address || '', scheduled_at: det.scheduled_at || null, flight_ref: det.flight_ref || null, route: det.route || (det.pickup && det.drop ? (await pathFor(o, 'dr')) : null) };
+  if (viewer === 'staff') Object.assign(base, { customer_name: o.customer_name, customer_phone: o.customer_phone });
+  if (!o.driver_id) return { ...base, phase: ended ? 'ended' : 'searching', driver: null, trail: [] };
+  const d = await db.one('SELECT id, name, phone, vehicle, plate, lat, lng, loc_at, online FROM users WHERE id=$1', [o.driver_id]);
+  const pts = await db.q('SELECT lat, lng, at FROM trip_points WHERE order_id=$1 ORDER BY id', [o.id]);
+  const target = done || ended ? null : ob ? det.drop : det.pickup;
+  const pre = det.scheduled_at && new Date(det.scheduled_at) - Date.now() > 90 * 60000 && o.status === 'accepted';
+  const pk = !done && !ended && !ob && !pre && d.lat != null ? await pathFor(o, 'pk', d) : (det.pickup_route || null);
+  // Distance left: along the remaining road path when there is one.
+  let left = null;
+  if (target && d.lat != null && !pre) left = geo.leftOn(ob ? base.route : pk, d) ?? C.km(d, target) * 1.3;
+  let travelled = 0; for (let i = 1; i < pts.length; i++) travelled += C.km(pts[i - 1], pts[i]);
+  const evAt = st => ((o.events || []).find(e => st.includes(e.status)) || {}).created_at || null;
+  return { ...base, driver: { id: d.id, name: d.name, phone: viewer === 'staff' ? d.phone : d.phone.replace(/\d(?=\d{3})/g, '•'), vehicle: d.vehicle, plate: d.plate, lat: pre ? null : d.lat, lng: pre ? null : d.lng, loc_at: d.loc_at, online: d.online },
+    pickup_route: pk, phase: ended ? 'ended' : done ? 'done' : pre ? 'booked' : ob ? 'on_board' : 'to_pickup', km_left: left == null ? null : +left.toFixed(1), eta_min: left == null ? null : geo.trafficMin(left) - 1, travelled_km: +travelled.toFixed(1),
+    accepted_at: evAt(['accepted']), picked_up_at: evAt(['on_trip', 'picked_up']), finished_at: evAt(['completed', 'delivered']),
+    trail: pts.map(p => [p.lat, p.lng, p.at]) };
+}
+app.get(['/api/orders/:id/track', '/api/admin/orders/:id/track'], auth(), wrap(async (req, res) => {
+  const o = await getOrder(parseInt(req.params.id)); if (!o) fail(404, 'Order not found');
+  const u = req.user; const staffView = ['admin', 'agent'].includes(u.role);
+  if (!staffView && o.customer_id !== u.id && o.driver_id !== u.id) fail(403, 'Not your order');
+  if (!['rides', 'delivery', 'food', 'pharmacy'].includes(o.service)) fail(400, 'This order has no trip to track');
+  if (staffView && !o.driver_id && req.path.includes('/admin/')) fail(400, 'No driver on this job yet');
+  res.json(await trackData(o, staffView ? 'staff' : 'customer'));
+}));
+
+// ---------- automatic dispatch ----------
+// Like PickMe and Uber, a waiting request goes to the nearest free driver with the right vehicle. Pre-booked airport rides are given a driver straight away.
+let dispatchBusy = false;
+async function dispatchTick() {
+  if (dispatchBusy || !SETTINGS.dispatch || !SETTINGS.dispatch.auto) return; dispatchBusy = true;
+  try {
+    const f = await fleetData(); const used = new Set(); const wait = (SETTINGS.dispatch.wait_sec || 20) * 1000;
+    const open = new Set((await db.q("SELECT order_id FROM pay_bids WHERE status IN ('pending','countered')")).map(x => x.order_id));
+    for (const r of f.requests.sort((a, b) => (!!b.scheduled_at - !!a.scheduled_at) || (b.priority - a.priority) || (new Date(a.created_at) - new Date(b.created_at)))) {
+      if (open.has(r.id)) continue;
+      if (!r.scheduled_at && Date.now() - new Date(r.created_at) < wait) continue;
+      const n = r.nearest.find(x => x.fits && !x.tired && !used.has(x.driver_id)); if (!n) continue;
+      used.add(n.driver_id);
+      try { await giveJob(r.id, n.driver_id, null, r.scheduled_at ? `Driver booked automatically: ${n.name}, for ${slTime(r.scheduled_at)}` : `Sent automatically to the nearest driver, ${n.name}, ${n.km} km away`, 'Serendi'); } catch (e) {}
+    }
+  } catch (e) { console.error('dispatch', e.message); } finally { dispatchBusy = false; }
+}
+
 // ---------- rider pay negotiation ----------
 // The customer's price never changes. A raise comes out of Serendi's margin, within limits ops can set.
 async function giveJob(id, driverId, pay, note, actor) {
@@ -652,7 +785,7 @@ async function giveJob(id, driverId, pay, note, actor) {
     const busy = await t.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} LIMIT 1`, [d.id]); if (busy) fail(400, `${d.name} is already on a job`);
     const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
     const newPay = pay == null ? num(o.driver_pay) : num(pay); const diff = newPay - num(o.driver_pay);
-    await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, driver_pay=$3, profit=COALESCE(profit, commission) - $4, updated_at=now() WHERE id=$5', [d.id, next, newPay, diff, id]);
+    await t.q("UPDATE orders SET driver_id=$1, status=$2, priority=false, driver_pay=$3, profit=COALESCE(profit, commission) - $4, details = details - 'pickup_route', updated_at=now() WHERE id=$5", [d.id, next, newPay, diff, id]);
     await t.q("UPDATE pay_bids SET status='closed', updated_at=now() WHERE order_id=$1 AND status IN ('pending','countered') AND driver_id<>$2", [id, d.id]);
     await event(t, id, next, note || `${d.name} accepted`, actor);
   });
@@ -713,6 +846,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 // ---------- demo fleet simulation ----------
 // Simulated drivers drift around when free, and drive to the pickup and drop-off of jobs the admin assigns them.
 let simBusy = false;
+const SIMPATH = new Map();
 async function simTick() {
   if (simBusy) return; simBusy = true;
   try {
@@ -743,9 +877,11 @@ async function simTick() {
         const toPickup = (['rides', 'delivery'].includes(o.service) && o.status === 'accepted') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status)) || (o.service === 'pharmacy' && ['paid', 'packing', 'ready'].includes(o.status));
         const toDrop = (o.service === 'rides' && o.status === 'on_trip') || (['delivery', 'food', 'pharmacy'].includes(o.service) && o.status === 'picked_up');
         const target = toPickup ? det.pickup : toDrop ? det.drop : null;
-        if (target) {
-          const dl = target.lat - lat, dg = target.lng - lng, m = Math.hypot(dl, dg);
-          if (C.km({ lat, lng }, target) > 0.15) { const f = Math.min(1, Math.max(0.006, m / 20) / m); lat += dl * f; lng += dg * f; }
+        const pre = det.scheduled_at && new Date(det.scheduled_at) - Date.now() > 90 * 60000;
+        if (target && !pre) {
+          const leg = toPickup ? 'pk' : 'dr'; const path = await pathFor(o, leg, { lat, lng }) || [[target.lat, target.lng]];
+          let st = SIMPATH.get(d.id); if (!st || st.k !== o.id + leg) { st = { k: o.id + leg, idx: 0 }; SIMPATH.set(d.id, st); }
+          if (C.km({ lat, lng }, target) > 0.12 && st.idx < path.length) { const r = geo.advance(path, { lat, lng }, st.idx, Math.max(geo.pathKm(path) / 16, 0.08)); lat = r.pos.lat; lng = r.pos.lng; st.idx = r.idx; }
           else {
             const next = toPickup ? { rides: 'arrived', delivery: 'picked_up', food: o.status === 'ready' ? 'picked_up' : null, pharmacy: o.status === 'ready' ? 'picked_up' : null }[o.service] : { rides: 'completed', delivery: 'delivered', food: 'delivered', pharmacy: 'delivered' }[o.service];
             if (next) { try { await doStatus(o.id, next, d); } catch (e) {} }
@@ -754,6 +890,7 @@ async function simTick() {
       }
       lat = Math.min(9.9, Math.max(5.9, lat)); lng = Math.min(81.9, Math.max(79.5, lng));
       await db.q('UPDATE users SET lat=$1, lng=$2, loc_at=now() WHERE id=$3', [lat, lng, d.id]);
+      if (o) await trackPos(d.id, lat, lng);
     }
     io.to('admin').emit('fleet');
   } catch (e) { console.error('sim', e.message); } finally { simBusy = false; }
@@ -768,5 +905,6 @@ async function start() {
   await loadSettings();
   server.listen(PORT, () => console.log(`Serendi demo running on http://localhost:${PORT}`));
   if (process.env.SIM_FLEET !== 'off') setInterval(simTick, 4000);
+  setInterval(() => dispatchTick().catch(() => {}), 5000);
 }
 start().catch(e => { console.error('Failed to start', e); process.exit(1); });

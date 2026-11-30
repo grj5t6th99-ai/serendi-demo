@@ -2,18 +2,18 @@
 const AP = { CMB: 'Colombo (CMB)', DXB: 'Dubai (DXB)', DOH: 'Doha (DOH)', LHR: 'London (LHR)', MAA: 'Chennai (MAA)', SIN: 'Singapore (SIN)', MLE: 'Malé (MLE)', BKK: 'Bangkok (BKK)' };
 const DEST = { DXB: { p: 78000, h: 4.6 }, DOH: { p: 72000, h: 4.4 }, LHR: { p: 245000, h: 11.2 }, MAA: { p: 38000, h: 1.4 }, SIN: { p: 86000, h: 3.8 }, MLE: { p: 52000, h: 1.3 }, BKK: { p: 69000, h: 3.4 } };
 const AIR = [
-  { n: 'SriLankan Airlines', c: 'UL', d: '08:40', m: 1.0 },
-  { n: 'Emirates', c: 'EK', d: '03:55', m: 1.12 },
-  { n: 'Qatar Airways', c: 'QR', d: '09:50', m: 0.93 },
-  { n: 'FitsAir', c: '8D', d: '13:10', m: 0.86 },
-  { n: 'IndiGo', c: '6E', d: '00:35', m: 0.79 }
+  { n: 'SriLankan Airlines', c: 'UL', d: '08:40', r: '22:15', m: 1.0 },
+  { n: 'Emirates', c: 'EK', d: '03:55', r: '20:30', m: 1.12 },
+  { n: 'Qatar Airways', c: 'QR', d: '09:50', r: '19:45', m: 0.93 },
+  { n: 'FitsAir', c: '8D', d: '13:10', r: '17:20', m: 0.86 },
+  { n: 'IndiGo', c: '6E', d: '00:35', r: '11:05', m: 0.79 }
 ];
-const FLIGHT_ADDONS = { pickup: ['Airport ride to or from BIA', 4900, 'once'], ins: ['Travel insurance', 3200, 'pax'], bag: ['Extra 10 kg baggage', 9500, 'once'] };
+const FLIGHT_ADDONS = { pickup: ['Airport rides with a Serendi driver', 4900, 'leg'], ins: ['Travel insurance', 3200, 'pax'], bag: ['Extra 10 kg baggage', 9500, 'once'] };
 const RIDES = [
-  { n: 'Tuk', p: 1850, seats: '3 seats', eta: 3, vehicle: 'tuk' },
-  { n: 'Flex', p: 2600, seats: '4 seats, compact', eta: 5, vehicle: 'car' },
-  { n: 'Car', p: 3900, seats: '4 seats', eta: 4, vehicle: 'car' },
-  { n: 'Van', p: 5600, seats: '8 seats', eta: 9, vehicle: 'van' }
+  { k: 'tuk', n: 'Tuk', p: 450, seats: '3 seats', eta: 3, vehicle: 'tuk' },
+  { k: 'flex', n: 'Flex', p: 650, seats: '4 seats, compact', eta: 5, vehicle: 'car' },
+  { k: 'car', n: 'Car', p: 800, seats: '4 seats', eta: 4, vehicle: 'car' },
+  { k: 'van', n: 'Van', p: 1300, seats: '8 seats', eta: 9, vehicle: 'van' }
 ];
 const SIZES = [['Document', 0], ['Small, up to 5 kg', 150], ['Medium, up to 15 kg', 450], ['Large, up to 40 kg', 1100]];
 const SPEEDS = [['Express, 2 hours (Colombo)', 950], ['Same day', 550], ['Next day, island-wide', 420]];
@@ -107,7 +107,11 @@ const DEFAULT_SETTINGS = {
   delivery_pricing: { base: 100, per_km: 30, road_factor: 1.3, rider_share: 0.85, min_rider_pay: 150, max_km: 25 },
   small_order: { threshold: 1500, fee: 100 },
   // Rider pay requests: asks within auto_pct of the offer are agreed instantly if Serendi still makes at least min_profit.
-  negotiation: { auto_pct: 0.2, min_profit: 0, ttl_min: 3, max_multiple: 2 }
+  negotiation: { auto_pct: 0.2, min_profit: 0, ttl_min: 3, max_multiple: 2 },
+  dispatch: { auto: 1, wait_sec: 20 },
+  airport: { early_h: 3.5, return_factor: 1.9 },
+  // Ride fare = base + per km x road km + per minute x minutes, never below the minimum, times the busy-time multiplier.
+  ride_pricing: { tuk_base: 80, tuk_km: 75, tuk_min: 3, tuk_minfare: 200, flex_base: 120, flex_km: 90, flex_min: 4, flex_minfare: 300, car_base: 150, car_km: 110, car_min: 5, car_minfare: 400, van_base: 250, van_km: 160, van_min: 6, van_minfare: 700, surge: 1, surge_cap: 2 }
 };
 
 module.exports = { SHOP, CONTROLLED, PLACES, geocode, km, AP, DEST, AIR, FLIGHT_ADDONS, RIDES, SIZES, SPEEDS, OCCASIONS, STYLES, DRIVER_DAY, CDW_DAY, FLOWS, FINAL, STATUS_LABEL, TRANS, SERVICE_PARTNER, DEFAULT_SETTINGS };

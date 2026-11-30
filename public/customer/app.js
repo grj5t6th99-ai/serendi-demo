@@ -13,7 +13,7 @@ const PAYL = {card:'Visa or Mastercard',qr:'LankaQR or mobile wallet',wallet:'Se
 
 let CAT = null; const ORD = {}; let MINE = [];
 const S = {lang:'en',cur:'LKR',scr:'home',arg:null,stack:[],pay:'card',me:null,
-  f:{from:'CMB',to:'DXB',date:'2026-12-14',pax:'1'},
+  f:{from:'CMB',to:'DXB',date:'2026-12-14',ret:'2026-12-21',trip:'return',pax:'1'},
   city:'All',hd:{in:'2026-12-20',out:'2026-12-22',g:'2'},roomId:null,
   cu:'All',cart:{pid:null,items:{}},addr:'Colombo 03, Galle Road',
   ride:{v:2,from:'Colombo 03, Galle Road',to:'Bandaranaike Intl. Airport',when:'now'},
@@ -74,15 +74,16 @@ ${trip ? `<button class="card m16 opt" style="display:block;width:calc(100% - 32
 <div class="hs">${CAT.restaurants.filter(r => r.meta.local).map(r => `<button class="mini" data-go="rest" data-a="${r.id}">${plate(r.meta.h)}<b>${esc(r.name)}</b><span class="muted">${esc(r.meta.cu)} · ${esc(r.meta.t)}</span></button>`).join('')}</div>
 <p class="foot">Sample businesses and prices for demonstration.</p>`; };
 
-SCR.flights = () => { const F = CAT.flights; return `${hdr(t('flights'))}<div class="form"><div class="g2"><label class="field"><span>${t('from')}</span>${sel('f.from',F.AP,S.f.from)}</label><label class="field"><span>${t('to')}</span>${sel('f.to',F.AP,S.f.to)}</label></div>
+SCR.flights = () => { const F = CAT.flights; return `${hdr(t('flights'))}<div class="form"><div class="seg"><button class="${S.f.trip==='return'?'on':''}" data-act="ftrip" data-a="return">Return</button><button class="${S.f.trip==='one'?'on':''}" data-act="ftrip" data-a="one">One way</button></div><div class="g2"><label class="field"><span>${t('from')}</span>${sel('f.from',F.AP,S.f.from)}</label><label class="field"><span>${t('to')}</span>${sel('f.to',F.AP,S.f.to)}</label></div>
 <button class="btn ghost sm" data-act="swap" style="align-self:center">${icon('swap',18)} Swap</button>
-<div class="g2"><label class="field"><span>${t('date')}</span><input type="date" data-bind="f.date" value="${esc(S.f.date)}"></label><label class="field"><span>${t('pax')}</span>${sel('f.pax',{1:'1 adult',2:'2 adults',3:'3 travellers',4:'4 travellers',6:'6 travellers'},S.f.pax)}</label></div>
+<div class="g2"><label class="field"><span>${S.f.trip==='return'?'Depart':t('date')}</span><input type="date" data-bind="f.date" value="${esc(S.f.date)}"></label>${S.f.trip==='return'?`<label class="field"><span>Return</span><input type="date" data-bind="f.ret" min="${esc(S.f.date)}" value="${esc(S.f.ret)}"></label>`:''}</div>
+<label class="field"><span>${t('pax')}</span>${sel('f.pax',{1:'1 adult',2:'2 adults',3:'3 travellers',4:'4 travellers',6:'6 travellers'},S.f.pax)}</label>
 <button class="btn" data-act="fsearch">${icon('search',20)} ${t('search')}</button></div>
 <h2 class="sec">Popular from Colombo</h2><div class="chips wrap">${['DXB','MAA','MLE','SIN','BKK','LHR'].map(c => `<button class="chip" data-act="fquick" data-a="${c}">${F.AP[c].split(' (')[0]} · ${money(F.DEST[c].p * 0.79)}</button>`).join('')}</div>
-<div class="note" style="margin-top:16px"><b>Group fares</b> for weddings, pilgrimages and teams of 10 or more. <button class="btn ghost sm" data-go="support" style="margin-top:8px">${icon('chat',16)} Ask an agent</button></div><p class="foot">Sample fares in economy, one way, before the service fee.</p>`; };
+<div class="note" style="margin-top:16px"><b>Group fares</b> for weddings, pilgrimages and teams of 10 or more. <button class="btn ghost sm" data-go="support" style="margin-top:8px">${icon('chat',16)} Ask an agent</button></div><p class="foot">Sample fares in economy, before the service fee. Return fares are shown for the round trip.</p>`; };
 
-SCR.fres = () => { const F = CAT.flights; const b = flBase(); const list = F.AIR.map(a => ({...a,tot:b * a.m * +S.f.pax,stop:a.m < 0.95})).sort((x,y) => x.tot - y.tot); const h0 = (F.DEST[S.f.to !== 'CMB' ? S.f.to : S.f.from] || {h:4}).h;
- return `${hdr(esc(S.f.from) + ' → ' + esc(S.f.to))}<p class="muted" style="margin:12px 16px">${dd(S.f.date)} · ${S.f.pax} ${t('pax').toLowerCase()} · ${list.length} options</p><div class="list">${list.map((a,j) => { const h = h0 + (a.stop ? 3 : 0); return `<button class="opt" data-act="pickfl" data-a="${a.c}"><span class="av">${a.c}</span><span class="grow"><b>${a.n}</b><span class="muted">${a.d} · ${Math.floor(h)}h ${Math.round((h % 1) * 60)}m · ${a.stop ? '1 stop' : 'Direct'}</span>${j === 0 ? '<br><span class="pill">Cheapest</span>' : ''}</span><span class="price">${money(a.tot)}</span></button>`; }).join('')}</div>`; };
+SCR.fres = () => { const F = CAT.flights; const b = flBase(); const rf = S.f.trip === 'return' ? ((F.airport || {}).return_factor || 1.9) : 1; const list = F.AIR.map(a => ({...a,tot:b * a.m * +S.f.pax * rf,stop:a.m < 0.95})).sort((x,y) => x.tot - y.tot); const h0 = (F.DEST[S.f.to !== 'CMB' ? S.f.to : S.f.from] || {h:4}).h;
+ return `${hdr(esc(S.f.from) + (rf > 1 ? ' ⇄ ' : ' → ') + esc(S.f.to))}<p class="muted" style="margin:12px 16px">${rf > 1 ? `${dd(S.f.date)} to ${dd(S.f.ret)}, return` : dd(S.f.date)} · ${S.f.pax} ${t('pax').toLowerCase()} · ${list.length} options</p><div class="list">${list.map((a,j) => { const h = h0 + (a.stop ? 3 : 0); return `<button class="opt" data-act="pickfl" data-a="${a.c}"><span class="av">${a.c}</span><span class="grow"><b>${a.n}</b><span class="muted">${a.d}${rf > 1 ? ' · back ' + a.r : ''} · ${Math.floor(h)}h ${Math.round((h % 1) * 60)}m · ${a.stop ? '1 stop' : 'Direct'}</span>${j === 0 ? '<br><span class="pill">Cheapest</span>' : ''}</span><span class="price">${money(a.tot)}</span></button>`; }).join('')}</div>`; };
 
 SCR.hotels = () => { const H = CAT.hotels; const cities = ['All',...new Set(H.map(h => h.city))]; const list = H.filter(h => S.city === 'All' || h.city === S.city); const n = days(S.hd.in,S.hd.out);
  return `${hdr(t('hotels'))}<div class="form" style="padding-bottom:8px"><div class="g2"><label class="field"><span>${t('checkin')}</span><input type="date" data-bind="hd.in" value="${esc(S.hd.in)}"></label><label class="field"><span>${t('checkout')}</span><input type="date" data-bind="hd.out" value="${esc(S.hd.out)}"></label></div></div>
@@ -104,11 +105,12 @@ SCR.rest = () => { const r = restaurant(S.arg) || CAT.restaurants[0]; const c = 
 <h2 class="sec" style="margin-top:4px">Menu</h2><div class="list">${r.items.map(i => { const q = S.cart.pid === r.id ? (S.cart.items[i.id] || 0) : 0; return `<div class="opt${i.available?'':' soldout'}"><span class="grow"><b>${esc(i.name)}</b><span class="muted">${i.available ? money(i.price) : 'Sold out today'}</span></span>${!i.available || !r.open ? '' : q ? `<span class="stp"><button data-act="qty" data-a="${r.id}|${i.id}|-1" aria-label="Remove one">${icon('minus',16)}</button><b>${q}</b><button data-act="qty" data-a="${r.id}|${i.id}|1" aria-label="Add one">${icon('plus',16)}</button></span>` : `<button class="btn ghost sm" data-act="qty" data-a="${r.id}|${i.id}|1">${icon('plus',16)} ${t('add')}</button>`}</div>`; }).join('')}</div>
 ${c ? `<div class="cta"><div class="sum">${c} item${c>1?'s':''}<b>${money(cartSum())}</b></div><button class="btn" data-act="fcart">${t('cart')}</button></div>` : '<p class="foot">Sample menu and prices.</p>'}`; };
 
-SCR.rides = () => { const RV = CAT.rides; return `${hdr(t('rides'))}${map(false)}<div class="form"><label class="field"><span>${t('pickup')}</span><input list="places" autocomplete="off" data-bind="ride.from" value="${esc(S.ride.from)}"></label><label class="field"><span>${t('drop')}</span><input list="places" autocomplete="off" data-bind="ride.to" value="${esc(S.ride.to)}"></label>
+SCR.rides = () => { const RV = CAT.rides; const E = S.est && S.est.key === estKey() ? S.est : null; const fare = i => E ? E.options[i].fare : null;
+ return `${hdr(t('rides'))}<div class="cmap" id="cmap"></div>${E ? `<p class="muted" style="margin:10px 16px 0">${E.km.toFixed(1)} km · about ${E.min} min${E.source === 'road' ? ' by road' : ''}</p>` : ''}<div class="form"><label class="field"><span>${t('pickup')}</span><input list="places" autocomplete="off" data-bind="ride.from" value="${esc(S.ride.from)}"></label><label class="field"><span>${t('drop')}</span><input list="places" autocomplete="off" data-bind="ride.to" value="${esc(S.ride.to)}"></label>
 ${placeList()}<div class="seg"><button class="${S.ride.when==='now'?'on':''}" data-act="when" data-a="now">Now</button><button class="${S.ride.when==='later'?'on':''}" data-act="when" data-a="later">Schedule</button></div></div>
-<div class="list">${RV.map((r,i) => `<button class="opt${S.ride.v===i?' on':''}" data-act="rv" data-a="${i}"><span class="av">${icon('car',22)}</span><span class="grow"><b>${r.n}</b><span class="muted">${r.eta} min away · ${r.seats}</span></span><span class="price">${money(r.p)}</span></button>`).join('')}
-<div class="card"><b>Serendi Promise on every ride</b><div class="promise"><span>Fare locked at booking</span><span>Rs ${(CAT.fees.cancel_credit||200)} credit if a driver cancels</span><span>Human help in 3 minutes</span></div></div></div>
-<div class="cta"><div class="sum">Locked fare<b>${money(RV[S.ride.v].p)}</b></div><button class="btn" data-act="rbook">${t('book')} ${RV[S.ride.v].n}</button></div>`; };
+<div class="list">${RV.map((r,i) => `<button class="opt${S.ride.v===i?' on':''}" data-act="rv" data-a="${i}"><span class="av">${icon('car',22)}</span><span class="grow"><b>${r.n}</b><span class="muted">${r.eta} min away · ${r.seats}</span></span><span class="price">${fare(i) ? money(fare(i)) : '…'}</span></button>`).join('')}
+<p class="muted" style="margin:4px 0 10px;font-size:13px">Fares: base + distance + time. You see the full price before you book, and it is locked.</p><div class="card"><b>Serendi Promise on every ride</b><div class="promise"><span>Fare locked at booking</span><span>Rs ${(CAT.fees.cancel_credit||200)} credit if a driver cancels</span><span>Human help in 3 minutes</span></div></div></div>
+<div class="cta"><div class="sum">Locked fare<b>${fare(S.ride.v) ? money(fare(S.ride.v)) : '…'}</b></div><button class="btn" data-act="rbook"${E ? '' : ' disabled'}>${t('book')} ${RV[S.ride.v].n}</button></div>`; };
 
 SCR.catering = () => `${hdr(t('catering'))}<p class="muted" style="margin:14px 16px 8px">Weddings, homecomings, dana, parties and company events. Tell us the occasion and compare three caterers.</p>
 <h2 class="sec" style="margin-top:8px">Occasion</h2><div class="chips wrap">${CAT.occasions.map(o => `<button class="chip${S.cat.occ===o?' on':''}" data-act="occ" data-a="${esc(o)}">${esc(o)}</button>`).join('')}</div>
@@ -138,7 +140,9 @@ SCR.pay = () => { const p = S.pend; if (!p) return SCR.home(); const q = S.quote
  const docs = [['licence','Home country driving licence'],['idp','International Driving Permit (1949 Geneva)'],['aa','AA Ceylon recognition permit']];
  const selfDrive = p.service === 'rentals' && b.mode === 'self'; const docsOk = (!selfDrive || docs.every(([k]) => b.docs[k])) && !(q && q.rx_problem);
  let extra = '';
- if (p.service === 'flights') extra = `<h2 class="sec">Add to your trip</h2><div class="card m16">${Object.entries(CAT.flights.ADDONS).map(([k,[l,pr,per]]) => `<label class="tg"><input type="checkbox" data-bind="pend.body.addons.${k}" data-rq="1"${b.addons[k]?' checked':''}><span class="grow">${esc(l)}</span><span class="price">${money(per === 'pax' ? pr * +b.pax : pr)}</span></label>`).join('')}</div>`;
+ if (p.service === 'flights') { const legs = (b.from === 'CMB' || b.to === 'CMB' ? 1 : 0) * (b.trip === 'return' ? 2 : 1); const AP = CAT.flights.airport || {car:4900,van:6900}; const tr = (q && q.details && q.details.transfers) || [];
+   extra = `<h2 class="sec">Add to your trip</h2><div class="card m16">${Object.entries(CAT.flights.ADDONS).filter(([k]) => k !== 'pickup' || legs).map(([k,[l,pr,per]]) => `<label class="tg"><input type="checkbox" data-bind="pend.body.addons.${k}" data-rq="1"${b.addons[k]?' checked':''}><span class="grow">${esc(l)}${k === 'pickup' ? `<div class="muted">${legs > 1 ? 'To BIA when you leave, and home when you land' : b.from === 'CMB' ? 'From your home to BIA' : 'From BIA to your address'}</div>` : ''}</span><span class="price">${money(per === 'pax' ? pr * +b.pax : per === 'leg' ? (+b.pax > 4 ? AP.van : AP.car) * legs : pr)}</span></label>`).join('')}
+${b.addons.pickup && legs ? `${placeList()}<label class="field" style="margin-top:10px"><span>Your address in Sri Lanka</span><input list="places" data-bind="pend.body.address" data-rq="1" value="${esc(b.address || '')}" placeholder="Street and area, e.g. Wellawatte"></label>${tr.map(x => `<div class="ln"><span>${icon('car',16)} ${x.dir === 'to_airport' ? 'Pickup at home' : 'Meet at BIA arrivals'}</span><span>${esc(new Date(x.at).toLocaleString('en-GB',{timeZone:'Asia/Colombo',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</span></div>`).join('')}<p class="muted" style="margin:6px 0 0">A Serendi driver is booked for each ride as soon as you pay. You will see their name and car on your booking.</p>` : ''}</div>`; }
  if (p.service === 'pharmacy' && q && q.needs_rx && q.needs_rx.length) { const mine = S.rxs.filter(x => x.verdict !== 'rejected');
    extra = `<h2 class="sec">Prescription needed</h2><div class="note">${esc(q.needs_rx.join(', '))} ${q.needs_rx.length > 1 ? 'need' : 'needs'} a prescription. Attach one that lists ${q.needs_rx.length > 1 ? 'them' : 'it'}. The pharmacist confirms before packing.</div>
 <div class="card m16" style="margin-top:10px">${mine.length ? mine.map(x => `<label class="tg"><input type="radio" name="rxp" data-bind="pend.body.prescription_id" data-rq="1" value="${x.id}"${String(b.prescription_id) === String(x.id) ? ' checked' : ''}><span class="grow"><b>${esc(x.patient || '')}</b> · ${SR.when(x.created_at)}<div class="muted">${esc(((x.reading || {}).medicines || []).map(m => m.name).join(', ') || 'Prescription')}</div></span>${vpill(x.verdict)}</label>`).join('') : '<p class="muted" style="margin:0">You have no prescriptions uploaded yet.</p>'}
@@ -151,20 +155,72 @@ ${q.rx_problem && b.prescription_id ? `<p class="err">${esc(q.rx_problem)}</p>` 
 ${extra}<div style="height:12px"></div>${payOpts(p.cash)}
 <div class="cta"><div class="sum">${q ? esc(q.label) : t('total')}<b>${q ? money(q.total) : '–'}</b></div><button class="btn" data-act="paygen"${q && docsOk && !S.busy ? '' : ' disabled'}>${q && q.rx_problem ? (b.prescription_id ? 'Prescription does not match' : 'Attach a prescription') : !docsOk ? 'Upload 3 documents' : S.busy ? 'Placing…' : esc(p.btn || t('pay'))}</button></div>`; };
 
+const slt = iso => new Date(iso).toLocaleString('en-GB',{timeZone:'Asia/Colombo',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function flightExtra(o) { const d = o.details || {}; const kids = MINE.filter(x => (x.details || {}).transfer_for === o.id).sort((x, y) => new Date(x.details.scheduled_at) - new Date(y.details.scheduled_at));
+  return `<div class="card" style="margin-top:10px"><b>${d.trip === 'return' ? 'Your flights' : 'Your flight'}</b><div class="ln"><span>${esc(d.from)} → ${esc(d.to)}</span><span>${dd(d.date)}, ${esc(d.dep)}</span></div>${d.trip === 'return' ? `<div class="ln"><span>${esc(d.to)} → ${esc(d.from)}</span><span>${dd(d.ret)}, ${esc(d.ret_dep)}</span></div>` : ''}</div>
+${kids.length ? `<div class="card" style="margin-top:10px"><b>Airport rides</b>${kids.map(k => `<button class="opt" style="margin-top:8px;width:100%" data-go="order" data-a="${k.id}"><span class="av" style="color:${SR.SVC.rides.c}">${icon('car',20)}</span><span class="grow"><b>${esc(k.title)}</b><span class="muted">${esc(slt(k.details.scheduled_at))} · ${k.driver_name ? `Driver: ${esc(k.driver_name)}, ${esc(k.driver_plate || '')}` : 'Finding your driver'}</span></span><span class="pill"${['cancelled'].includes(k.status) ? ' style="background:#fde8e6;color:#b42318"' : ''}>${esc(k.status === 'accepted' && k.details.scheduled_at ? 'Driver booked' : k.status_label)}</span></button>`).join('')}</div>` : ''}`; }
+// ---------- live map ----------
+const estKey = () => S.ride.from + '|' + S.ride.to;
+async function loadEst() { const k = estKey(); if (S.estBusy === k) return; S.estBusy = k; try { const e = await api('/rides/estimate', { from: S.ride.from, to: S.ride.to }); S.est = { ...e, key: k }; } catch (er) { toast(er.message); } S.estBusy = null; if (S.scr === 'rides') render(true); }
+const trackable = o => ['rides','delivery','food','pharmacy'].includes(o.service) && !['cancelled','rejected'].includes(o.status);
+let CM = null;
+function mapHost() {
+  const ph = document.getElementById('cmap'); if (!ph || !window.L) return null;
+  if (!CM) { const el = document.createElement('div'); el.className = 'cmapin'; ph.appendChild(el);
+    const m = L.map(el, { zoomControl: false, attributionControl: true }).setView([6.9, 79.86], 13);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }).addTo(m);
+    CM = { el, m, layer: L.layerGroup().addTo(m), fit: '' }; }
+  else ph.appendChild(CM.el);
+  setTimeout(() => CM && CM.m.invalidateSize(), 0); return CM;
+}
+const pinI = (cls, ch) => L.divIcon({ className: '', html: `<div class="mpin ${cls}"><b>${ch}</b></div>`, iconSize: [28, 28], iconAnchor: [14, 28] });
+function drawMap(sp, key) {
+  const c = mapHost(); if (!c) return; c.layer.clearLayers(); const all = [];
+  const line = (pts, opt) => { if (pts && pts.length > 1) { L.polyline(pts, opt).addTo(c.layer); all.push(...pts.map(p => [p[0], p[1]])); } };
+  line(sp.route, { color: '#4b3fd1', weight: 5, opacity: sp.onBoard || sp.done ? .35 : .85 });
+  line(sp.pk, { color: '#ff8a1f', weight: 4, dashArray: '6 8' });
+  line(sp.trail, { color: '#1d7a3e', weight: 5 });
+  if (sp.pickup) { L.marker([sp.pickup.lat, sp.pickup.lng], { icon: pinI('pk', 'A') }).addTo(c.layer); all.push([sp.pickup.lat, sp.pickup.lng]); }
+  if (sp.drop) { L.marker([sp.drop.lat, sp.drop.lng], { icon: pinI('dp', 'B') }).addTo(c.layer); all.push([sp.drop.lat, sp.drop.lng]); }
+  if (sp.car && sp.car.lat != null) { L.marker([sp.car.lat, sp.car.lng], { zIndexOffset: 1000, icon: L.divIcon({ className: '', html: `<div class="mcar">${icon(sp.bike ? 'bolt' : 'car', 16)}</div>`, iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(c.layer); all.push([sp.car.lat, sp.car.lng]); }
+  if (all.length && c.fit !== key) { c.m.fitBounds(all, { padding: [30, 30], maxZoom: 16 }); c.fit = key; }
+  else if (sp.follow && sp.car && sp.car.lat != null && !c.m.getBounds().pad(-0.15).contains([sp.car.lat, sp.car.lng])) c.m.panTo([sp.car.lat, sp.car.lng]);
+}
+function drawRidesMap() { const E = S.est && S.est.key === estKey() ? S.est : null; if (!E) { mapHost(); return; } drawMap({ route: E.route, pickup: E.pickup, drop: E.drop }, 'est:' + E.key); }
+function drawOrderMap(o) { const k = S.trk && S.trk.id === o.id ? S.trk : null; const d = o.details || {};
+  if (!k) { drawMap({ route: d.route, pickup: d.pickup, drop: d.drop }, 'ord:' + o.id); return; }
+  drawMap({ route: k.route, pk: k.phase === 'to_pickup' ? k.pickup_route : null, trail: k.trail.map(p => [p[0], p[1]]), pickup: k.pickup, drop: k.drop, car: ['to_pickup','on_board'].includes(k.phase) ? k.driver : null, bike: k.driver && ['bike','tuk'].includes(k.driver.vehicle), onBoard: k.phase === 'on_board', done: k.phase === 'done', follow: true }, 'ord:' + o.id + ':' + (k.phase === 'on_board' ? 'ob' : k.phase));
+}
+const at = m => new Date(Date.now() + m * 60000).toTimeString().slice(0, 5);
+function tinfo(o) {
+  const k = S.trk && S.trk.id === o.id ? S.trk : null; const d = o.details || {}; const first = k && k.driver ? esc(k.driver.name.split(' ')[0]) : '';
+  const shop = ['food','pharmacy'].includes(o.service); const place = esc(o.partner_name || d.from || 'the pickup');
+  let h = '', p = '';
+  if (!k) { h = 'Loading the live map…'; }
+  else if (k.phase === 'searching') { h = shop ? `Your order is being prepared` : 'Finding the nearest driver'; p = d.km ? `Your route: ${(+d.km).toFixed(1)} km, about ${d.min} min.` : ''; }
+  else if (k.phase === 'booked') { h = `${first} is booked for ${new Date(k.scheduled_at).toLocaleString('en-GB',{timeZone:'Asia/Colombo',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`; p = 'You can follow the car here once your driver sets off.'; }
+  else if (o.status === 'arrived') { h = `${first} has arrived`; p = `Meet your driver at the pickup point. ${esc(k.driver.vehicle || '')} · ${esc(k.driver.plate || '')}`; }
+  else if (k.phase === 'to_pickup') { h = shop ? `${first} is going to ${place}` : `${first} is ${k.km_left != null ? (k.km_left < 0.2 ? 'almost there' : k.km_left + ' km away') : 'on the way'}`; p = k.eta_min != null ? (shop ? `About ${k.eta_min} min to the pickup.` : `Arrives in about ${k.eta_min} min, around ${at(k.eta_min)}.`) : ''; }
+  else if (k.phase === 'on_board') { h = shop || o.service === 'delivery' ? 'Your order is on the way' : `On the way to ${esc(k.to || d.to || '')}`; p = k.eta_min != null ? `${k.km_left} km to go · about ${k.eta_min} min, arriving around ${at(k.eta_min)}.` : ''; }
+  else if (k.phase === 'done') { h = 'Trip finished'; p = `${k.travelled_km} km driven. The green line shows the route taken.`; }
+  return `<div class="tinfo"><b>${h}</b>${p ? `<div class="muted">${p}</div>` : ''}<div class="tlegend"><span><i style="background:#4b3fd1"></i>Your route</span>${k && k.phase === 'to_pickup' ? `<span><i style="background:#ff8a1f"></i>Driver to pickup</span>` : ''}${k && k.trail.length > 1 ? `<span><i style="background:#1d7a3e"></i>Driven so far</span>` : ''}</div></div>`;
+}
+async function loadTrack(id) { try { S.trk = await api(`/orders/${id}/track`); } catch (e) { return; } const o = ORD[id]; if (S.scr !== 'order' || +S.arg !== id || !o) return; const ti = document.getElementById('tinfo'); if (ti) ti.innerHTML = tinfo(o); drawOrderMap(o); }
+setInterval(() => { if (S.scr === 'order' && ORD[S.arg] && trackable(ORD[S.arg]) && !(S.trk && S.trk.id === +S.arg && ['done','ended'].includes(S.trk.phase))) loadTrack(+S.arg); }, 4000);
 SCR.order = () => { const o = ORD[S.arg]; if (!o) return `${hdr(t('myorder'))}<p class="empty">Loading…</p>`;
  const ended = ['cancelled','rejected'].includes(o.status); const done = ENDED.includes(o.status); const idx = o.flow.indexOf(o.status); const d = o.details || {};
  const moving = ['rides','food','delivery'].includes(o.service) && !done;
- const sub = { requested: 'Finding the nearest driver. Your fare is locked.', placed: o.service === 'food' ? 'Waiting for the restaurant to accept' : 'Finding a rider near you', pending: 'Waiting for the hotel to confirm', booked: o.service === 'flights' ? 'Our travel desk will issue your e-ticket shortly' : 'Waiting for the partner to confirm', accepted: o.service === 'rides' ? 'Your driver is on the way' : o.service === 'food' ? 'The kitchen has your order' : 'Rider is on the way to collect', preparing: 'The kitchen is cooking your food', ready: o.driver_id ? 'Your rider is collecting the food' : 'Ready. Matching a rider', picked_up: 'On the way to you', arrived: 'Your driver is waiting outside', on_trip: 'Enjoy the ride', paid: 'The pharmacist is preparing your order', packing: 'Your medicines are being packed' }[o.status] || '';
+ const sub = { requested: 'Finding the nearest driver. Your fare is locked.', placed: o.service === 'food' ? 'Waiting for the restaurant to accept' : 'Finding a rider near you', pending: 'Waiting for the hotel to confirm', booked: o.service === 'flights' ? 'Our travel desk will issue your e-ticket shortly' : 'Waiting for the partner to confirm', accepted: o.service === 'rides' ? (d.scheduled_at && new Date(d.scheduled_at) - Date.now() > 90 * 60000 ? `Your driver is booked for ${slt(d.scheduled_at)}` : 'Your driver is on the way') : o.service === 'food' ? 'The kitchen has your order' : 'Rider is on the way to collect', preparing: 'The kitchen is cooking your food', ready: o.driver_id ? 'Your rider is collecting the food' : 'Ready. Matching a rider', picked_up: 'On the way to you', arrived: 'Your driver is waiting outside', on_trip: 'Enjoy the ride', paid: 'The pharmacist is preparing your order', packing: 'Your medicines are being packed' }[o.status] || '';
  const steps = o.flow.map((s,i) => `<li class="${ended ? '' : i < idx || (done && i === idx) ? 'done' : i === idx ? 'now' : ''}"><div>${esc(CAT.labels[s] || s)}</div></li>`).join('');
  const x = {flights:[['rides','Airport ride'],['hotels','Hotel for your trip']],hotels:[['rentals','Car with driver'],['food','Food at your stay']],rentals:[['hotels','Add a hotel'],['flights','Flights']],catering:[['rentals','Guest transport'],['hotels','Rooms for guests']],rides:[['food','Order food'],['delivery','Send a parcel']],food:[['rides','Book a ride'],['delivery','Send a parcel']],delivery:[['food','Order food'],['rides','Book a ride']],pharmacy:[['pharmacy','Pharmacy home'],['delivery','Send a parcel']]}[o.service];
- return `${hdr(`${t('myorder')} ${esc(o.ref)}`)}${moving ? map(!!o.driver_id, o.status === 'picked_up' || o.status === 'on_trip' ? 0.7 : o.driver_id ? 0.3 : 0) : ''}
+ return `${hdr(`${t('myorder')} ${esc(o.ref)}`)}${trackable(o) ? `<div class="cmap tall" id="cmap"></div><div id="tinfo">${tinfo(o)}</div>` : ''}
 <div style="padding:16px"><div class="row"><span class="av" style="color:${SR.SVC[o.service].c}">${icon(SR.SVC[o.service].i,22)}</span><div class="grow"><h2 style="margin:0;font-size:21px">${esc(o.status_label)}</h2>${sub && !done ? `<div class="muted">${esc(sub)}</div>` : ''}</div>${ended ? '<span class="pill" style="background:#fde8e6;color:#b42318">Ended</span>' : done ? '<span class="pill">Done</span>' : '<span class="pill">Live</span>'}</div>
 ${o.service === 'pharmacy' && d.rx && !done ? `<div class="note" style="margin:12px 0 0">Keep the original prescription ready. The rider checks it before handing over the medicines.</div>` : ''}
 ${o.service === 'rides' ? `<div class="promise"><span>Locked fare ${money(o.amount)}</span><span>Cancellation guarantee</span></div>` : ''}
 ${o.driver_name ? `<div class="card row" style="margin-top:14px"><span class="av">${esc(o.driver_name.split(' ').map(w => w[0]).join('').slice(0,2))}</span><div class="grow"><b>${esc(o.driver_name)}</b><div class="muted">${esc(o.driver_vehicle || '')} · ${esc(o.driver_plate || '')}</div></div><button class="ib" data-act="toast" data-a="Calling through a masked number (demo)." aria-label="Call">${icon('phone',20)}</button></div>` : ''}
 ${ended ? '' : `<ul class="steps" style="margin-top:16px">${steps}</ul>`}
-<div class="card" style="margin-top:6px"><b>${esc(o.title)}</b><div class="muted">${esc(o.sub)}</div><div style="margin-top:8px">${(d.lines || []).map(([a,v]) => `<div class="ln"><span>${esc(a)}</span><span class="price">${v ? money(v) : 'Free'}</span></div>`).join('')}<div class="ln tot"><span>${o.service === 'catering' ? 'Deposit paid' : o.pay_method === 'cash' ? 'Pay in cash' : 'Paid'}</span><span>${money(o.amount)}</span></div></div><p class="muted" style="margin:6px 0 0">${esc(PAYL[o.pay_method] || o.pay_method)}${o.service === 'catering' ? ` · Balance ${money(d.balance || 0)} due ${dd(shift(d.date,-7))}` : ''}${o.service === 'rentals' && d.deposit_hold ? ` · ${money(d.deposit_hold)} deposit held on card` : ''}</p></div>
-${o.service === 'catering' && !ended ? `<div class="card" style="margin-top:10px"><b>Event planner</b><ul class="steps" style="margin-top:10px"><li class="done"><div>Deposit paid</div></li><li class="${['confirmed','tasting','completed'].includes(o.status)?'done':''}"><div>Caterer confirms</div></li><li class="${['tasting','completed'].includes(o.status)?'done':''}"><div>Menu tasting · ${dd(shift(d.date,-21))}</div></li><li><div>Final headcount and balance · ${dd(shift(d.date,-7))}</div></li><li class="${o.status==='completed'?'done':''}"><div>Event day · ${dd(d.date)}</div></li></ul></div>` : ''}
+<div class="card" style="margin-top:6px"><b>${esc(o.title)}</b><div class="muted">${esc(o.sub)}</div><div style="margin-top:8px">${(d.lines || []).map(([a,v]) => `<div class="ln"><span>${esc(a)}</span><span class="price">${v ? money(v) : 'Free'}</span></div>`).join('')}<div class="ln tot"><span>${o.service === 'catering' ? 'Deposit paid' : o.pay_method === 'cash' ? 'Pay in cash' : 'Paid'}</span><span>${money(o.service === 'flights' && (d.transfer_ids || []).length ? (d.lines || []).reduce((t, l) => t + l[1], 0) : o.amount)}</span></div></div><p class="muted" style="margin:6px 0 0">${esc(PAYL[o.pay_method] || o.pay_method)}${o.service === 'catering' ? ` · Balance ${money(d.balance || 0)} due ${dd(shift(d.date,-7))}` : ''}${o.service === 'rentals' && d.deposit_hold ? ` · ${money(d.deposit_hold)} deposit held on card` : ''}</p></div>
+${o.service === 'flights' ? flightExtra(o) : ''}${o.service === 'catering' && !ended ? `<div class="card" style="margin-top:10px"><b>Event planner</b><ul class="steps" style="margin-top:10px"><li class="done"><div>Deposit paid</div></li><li class="${['confirmed','tasting','completed'].includes(o.status)?'done':''}"><div>Caterer confirms</div></li><li class="${['tasting','completed'].includes(o.status)?'done':''}"><div>Menu tasting · ${dd(shift(d.date,-21))}</div></li><li><div>Final headcount and balance · ${dd(shift(d.date,-7))}</div></li><li class="${o.status==='completed'?'done':''}"><div>Event day · ${dd(d.date)}</div></li></ul></div>` : ''}
 <h2 class="sec" style="margin:18px 0 8px">Updates</h2><div class="card">${(o.events || []).slice().reverse().map(e => `<div class="ev"><time>${SR.when(e.created_at)}</time><span>${esc(CAT.labels[e.status] || e.status)}${e.note ? ` · ${esc(e.note)}` : ''}</span></div>`).join('') || '<p class="muted">No updates yet.</p>'}</div>
 ${o.status === o.flow[0] ? `<button class="btn" style="margin-top:12px;background:transparent;color:#b42318;border:1.5px solid currentColor" data-act="cancel" data-a="${o.id}">${t('cancel')}</button>` : ''}
 <h2 class="sec" style="margin:18px 0 10px">Complete your plans</h2><div class="g2">${x.map(([k,l]) => `<button class="opt" data-go="${k}" data-root="1"><span class="av" style="color:${SR.SVC[k].c}">${icon(SR.SVC[k].i,20)}</span><b style="font-size:14px">${l}</b></button>`).join('')}</div>
@@ -282,6 +338,8 @@ function render(keep){
   document.querySelectorAll('#sideLang button').forEach(b => b.classList.toggle('on', b.dataset.a === S.lang));
   if (S.scr === 'support') { const c = document.getElementById('chat'); if (c) view.scrollTop = view.scrollHeight; }
   if (S.scr === 'rx') showRxImg();
+  if (S.scr === 'rides') { if (!S.est || S.est.key !== estKey()) loadEst(); drawRidesMap(); }
+  if (S.scr === 'order' && ORD[S.arg] && trackable(ORD[S.arg])) { drawOrderMap(ORD[S.arg]); if (!S.trk || S.trk.id !== +S.arg || S.trk.status !== ORD[S.arg].status || (ORD[S.arg].driver_id && !S.trk.driver)) loadTrack(+S.arg); }
 }
 function go(scr, arg, root){
   if (root) S.stack = scr === 'home' ? [] : [['home',null]]; else S.stack.push([S.scr,S.arg]);
@@ -309,9 +367,10 @@ const A = {
   lang: a => { S.lang = a; api('/me/lang', { lang: a }).catch(() => {}); render(true); },
   cur: a => { S.cur = a; try { localStorage.setItem('serendi_cur', a); } catch(e) {} render(true); },
   swap: () => { const x = S.f.from; S.f.from = S.f.to; S.f.to = x; render(true); },
-  fsearch: () => { if (S.f.from === S.f.to) { toast('Pick two different airports.'); return; } go('fres'); },
+  fsearch: () => { if (S.f.from === S.f.to) { toast('Pick two different airports.'); return; } if (S.f.trip === 'return' && S.f.ret < S.f.date) { toast('The return date must be after the departure date.'); return; } go('fres'); },
+  ftrip: a => { S.f.trip = a; render(true); },
   fquick: a => { S.f.from = 'CMB'; S.f.to = a; go('fres'); },
-  pickfl: a => pend('flights', { from: S.f.from, to: S.f.to, date: S.f.date, pax: +S.f.pax, airline: a, addons: { pickup: true, ins: false, bag: false } }),
+  pickfl: a => pend('flights', { from: S.f.from, to: S.f.to, date: S.f.date, trip: S.f.trip === 'return' ? 'return' : 'one_way', ret: S.f.ret, pax: +S.f.pax, airline: a, address: S.f.addr || 'Colombo 03', addons: { pickup: S.f.from === 'CMB' || S.f.to === 'CMB', ins: false, bag: false } }),
   city: a => { S.city = a; render(true); },
   room: a => { S.roomId = +a; render(true); },
   hbook: () => pend('hotels', { item_id: S.roomId, in: S.hd.in, out: S.hd.out, guests: S.hd.g }, { foot: 'Free cancellation until 48 hours before check-in.' }),
@@ -377,6 +436,7 @@ document.addEventListener('change', e => {
   const p = el.dataset.bind; if (!p) return;
   if (el.type === 'checkbox') setPath(p, el.checked); else if (el.type === 'radio') { if (el.checked) setPath(p, el.value); } else setPath(p, el.value);
   if (el.dataset.rq) { requote(); render(true); return; }
+  if (p === 'ride.from' || p === 'ride.to') { loadEst(); return; }
   if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'date') render(true);
 });
 document.addEventListener('submit', async e => {
