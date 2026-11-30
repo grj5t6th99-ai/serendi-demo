@@ -62,7 +62,7 @@ const ORDER_SQL = `SELECT o.*, p.name AS partner_name, p.type AS partner_type, p
 function shape(o, events) {
   if (!o) return null;
   const flow = C.FLOWS[o.service] || [];
-  return { ...o, amount: num(o.amount), commission: num(o.commission), driver_pay: num(o.driver_pay), flow, status_label: C.STATUS_LABEL[o.status] || o.status,
+  return { ...o, amount: num(o.amount), commission: num(o.commission), driver_pay: num(o.driver_pay), profit: o.profit === null || o.profit === undefined ? num(o.commission) : num(o.profit), flow, status_label: C.STATUS_LABEL[o.status] || o.status,
     actions: (C.TRANS[o.service] || []).filter(t => t[0] === o.status).map(t => ({ to: t[1], by: t[2], label: t[3] })), events };
 }
 async function getOrder(id) {
@@ -86,6 +86,25 @@ async function walletMove(t, userId, amount, kind, note, orderId) {
 }
 
 // ---------- pricing ----------
+// Food and pharmacy delivery by distance, plus a small-order fee. Returns the customer lines and the rider's pay.
+function shopFees(sub, pickup, drop, user) {
+  const D = SETTINGS.delivery_pricing, S2 = SETTINGS.small_order;
+  const k = Math.max(1, (C.km(pickup, drop) ?? 3) * D.road_factor);
+  if (D.max_km && k > D.max_km) fail(400, `This shop delivers up to ${D.max_km} km. Your address is about ${Math.round(k)} km away.`);
+  const gross = Math.round((D.base + D.per_km * k) / 10) * 10;
+  const fee = user && user.pass ? 0 : gross;
+  const rider = Math.max(D.min_rider_pay, Math.round(gross * D.rider_share / 10) * 10);
+  const small = sub < S2.threshold ? S2.fee : 0;
+  const lines = [[`Delivery, ${k.toFixed(1)} km${user && user.pass ? ' (Serendi Pass)' : ''}`, fee]];
+  if (small) lines.push([`Small order fee (under Rs ${S2.threshold.toLocaleString('en-US')})`, small]);
+  return { lines, fee, small, rider, km: +k.toFixed(1) };
+}
+// What Serendi keeps on an order: commission and fees it collects, minus what it pays the rider.
+function profitOf(service, commission, driverPay, d) {
+  if (['rides', 'delivery'].includes(service)) return null; // set from amount at creation
+  if (C.SHOP.includes(service)) return r2(num(commission) + num(d.fee_delivery) + num(d.fee_small) - num(driverPay));
+  return r2(num(commission));
+}
 async function quote(service, b, user, strict) {
   const com = SETTINGS.commission || {}; const fees = SETTINGS.fees || {};
   if (service === 'flights') {
@@ -110,8 +129,9 @@ async function quote(service, b, user, strict) {
     const menu = await db.q("SELECT * FROM items WHERE partner_id=$1 AND kind='menu'", [p.id]);
     const lines = []; let sub = 0; const picked = [];
     for (const w of want) { const m = menu.find(x => x.id === Number(w.item_id)); if (!m || !m.available) fail(400, 'An item in your cart is sold out'); const qn = Math.min(20, parseInt(w.qty)); lines.push([`${qn} × ${m.name}`, num(m.price) * qn]); sub += num(m.price) * qn; picked.push({ name: m.name, qty: qn, price: num(m.price) }); }
-    lines.push(['Delivery', user && user.pass ? 0 : fees.food_delivery], ['Service fee', fees.food_service]);
-    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), commission: r2(sub * num(p.commission ?? com.food)) + fees.food_service, driver_pay: fees.driver_food_pay, details: { items: picked, address: clean(b.address || 'Colombo 03', 80), eta: p.meta && p.meta.t, pickup: C.geocode(p.area), drop: C.geocode(b.address || 'Colombo 03') } };
+    const pk = C.geocode(p.area), dp = C.geocode(b.address || 'Colombo 03'); const sf = shopFees(sub, pk, dp, user);
+    lines.push(...sf.lines, ['Service fee', fees.food_service]);
+    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), commission: r2(sub * num(p.commission ?? com.food)) + fees.food_service, driver_pay: sf.rider, details: { items: picked, address: clean(b.address || 'Colombo 03', 80), eta: p.meta && p.meta.t, pickup: pk, drop: dp, km: sf.km, fee_delivery: sf.fee, fee_small: sf.small } };
   }
   if (service === 'rides') {
     const r = C.RIDES[parseInt(b.type)]; if (!r) fail(400, 'Pick a vehicle');
@@ -143,7 +163,6 @@ async function quote(service, b, user, strict) {
     return { lines, title: `Parcel to ${clean(b.to, 40)}`, sub: `${sz[0]} · ${sp[0]}`, commission: r2(amt * com.delivery), driver_pay: r2(amt * (1 - com.delivery)), details: { from: clean(b.from, 80), to: clean(b.to, 80), size: sz[0], speed: sp[0], cod: !!b.cod, cod_amount: b.cod ? Math.max(0, parseInt(b.cod_amount) || 0) : 0, pickup: C.geocode(b.from), drop: C.geocode(b.to) } };
   }
   if (service === 'pharmacy') {
-    const del = user && user.pass ? 0 : (fees.pharmacy_delivery ?? 150);
     if (b.request_id) {
       const rq = await db.one(`SELECT r.*, p.name AS pname, p.area, p.commission AS pcom, x.customer_id, x.patient, x.id AS rx_id, x.verdict FROM rx_requests r JOIN partners p ON p.id=r.partner_id JOIN prescriptions x ON x.id=r.prescription_id WHERE r.id=$1`, [b.request_id]);
       if (!rq || !user || rq.customer_id !== user.id) fail(404, 'Quote not found');
@@ -152,9 +171,9 @@ async function quote(service, b, user, strict) {
       const items = (rq.quote.items || []).filter(i => i.available !== false && num(i.qty) > 0);
       if (!items.length) fail(400, 'The pharmacy has none of these medicines in stock');
       const lines = items.map(i => [`${i.qty} × ${i.name}`, num(i.price) * num(i.qty)]); const sub = lines.reduce((a, l) => a + l[1], 0);
-      lines.push(['Delivery', del]);
       const addr = clean(b.address || 'Colombo 03, Galle Road', 80);
-      return { partner_id: rq.partner_id, lines, title: rq.pname, sub: `Prescription for ${rq.patient || 'customer'} · ${items.length} item${items.length > 1 ? 's' : ''}`, commission: r2(sub * num(rq.pcom ?? com.pharmacy ?? 0.08)), driver_pay: fees.driver_food_pay, details: { rx: true, rx_id: rq.rx_id, request_id: rq.id, patient: rq.patient, items: items.map(i => ({ name: i.name, qty: num(i.qty), price: num(i.price) })), address: addr, pickup: C.geocode(rq.area), drop: C.geocode(addr) } };
+      const pk = C.geocode(rq.area), dp = C.geocode(addr); const sf = shopFees(sub, pk, dp, user); lines.push(...sf.lines);
+      return { partner_id: rq.partner_id, lines, title: rq.pname, sub: `Prescription for ${rq.patient || 'customer'} · ${items.length} item${items.length > 1 ? 's' : ''}`, commission: r2(sub * num(rq.pcom ?? com.pharmacy ?? 0.08)), driver_pay: sf.rider, details: { rx: true, rx_id: rq.rx_id, request_id: rq.id, patient: rq.patient, items: items.map(i => ({ name: i.name, qty: num(i.qty), price: num(i.price) })), address: addr, pickup: pk, drop: dp, km: sf.km, fee_delivery: sf.fee, fee_small: sf.small } };
     }
     const p = await db.one("SELECT * FROM partners WHERE id=$1 AND type='pharmacy'", [b.partner_id]);
     if (!p || !p.active) fail(400, 'This pharmacy is not available');
@@ -162,8 +181,8 @@ async function quote(service, b, user, strict) {
     const prods = await db.q("SELECT * FROM items WHERE partner_id=$1 AND kind='product'", [p.id]);
     const lines = []; let sub = 0; const picked = [];
     for (const w of want) { const m = prods.find(x => x.id === Number(w.item_id)); if (!m || !m.available) fail(400, 'An item in your basket is out of stock'); const qn = Math.min(20, parseInt(w.qty)); lines.push([`${qn} × ${m.name}`, num(m.price) * qn]); sub += num(m.price) * qn; picked.push({ name: m.name, qty: qn, price: num(m.price), rx_required: !!(m.meta && m.meta.rx_required) }); }
-    lines.push(['Delivery', del]);
     const addr = clean(b.address || 'Colombo 03, Galle Road', 80);
+    const pk = C.geocode(p.area), dp = C.geocode(addr); const sf = shopFees(sub, pk, dp, user); lines.push(...sf.lines);
     // Medicines the pharmacy marked as prescription-only need an attached prescription that lists them.
     const needs = picked.filter(x => x.rx_required).map(x => x.name);
     let rxInfo = null, problem = null;
@@ -183,7 +202,7 @@ async function quote(service, b, user, strict) {
       }
       if (problem && strict) fail(400, problem);
     }
-    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), needs_rx: needs, rx_problem: problem, commission: r2(sub * num(p.commission ?? com.pharmacy ?? 0.08)), driver_pay: fees.driver_food_pay, details: { rx: !!(needs.length && rxInfo), rx_id: rxInfo && rxInfo.rx_id, patient: rxInfo && rxInfo.patient, rx_verdict: rxInfo && rxInfo.verdict, rx_items: needs, items: picked, address: addr, pickup: C.geocode(p.area), drop: C.geocode(addr) } };
+    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), needs_rx: needs, rx_problem: problem, commission: r2(sub * num(p.commission ?? com.pharmacy ?? 0.08)), driver_pay: sf.rider, details: { km: sf.km, fee_delivery: sf.fee, fee_small: sf.small, rx: !!(needs.length && rxInfo), rx_id: rxInfo && rxInfo.rx_id, patient: rxInfo && rxInfo.patient, rx_verdict: rxInfo && rxInfo.verdict, rx_items: needs, items: picked, address: addr, pickup: pk, drop: dp } };
   }
   fail(400, 'Unknown service');
 }
@@ -233,7 +252,7 @@ app.get('/api/catalog', wrap(async (req, res) => {
   const items = await db.q('SELECT i.id,i.partner_id,i.kind,i.name,i.price,i.meta,i.available FROM items i JOIN partners p ON p.id=i.partner_id WHERE p.active ORDER BY i.sort, i.id');
   const by = {}; for (const i of items) (by[i.partner_id] = by[i.partner_id] || []).push({ ...i, price: num(i.price) });
   const P = t => partners.filter(p => p.type === t).map(p => ({ ...p, rating: num(p.rating), items: by[p.id] || [] }));
-  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
+  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), delivery_pricing: SETTINGS.delivery_pricing, small_order: SETTINGS.small_order, rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
 }));
 
 // ---------- orders ----------
@@ -255,7 +274,8 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
     const status = C.FLOWS[service][0];
     const o = await t.one(`INSERT INTO orders(service,customer_id,partner_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [service, customer.id, qt.partner_id || null, req.user.role !== 'customer' ? req.user.id : null, status, qt.title, qt.sub, amt, qt.commission || 0, qt.driver_pay || 0, pay, pay !== 'cash', { ...qt.details, lines: qt.lines }]);
-    await t.q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + o.id), o.id]);
+    const prof = ['rides', 'delivery'].includes(service) ? r2(amt - num(qt.driver_pay)) : profitOf(service, qt.commission || 0, qt.driver_pay || 0, qt.details || {});
+    await t.q('UPDATE orders SET ref=$1, profit=$3 WHERE id=$2', ['SR' + (482000 + o.id), o.id, prof]);
     if (pay === 'wallet') await walletMove(t, customer.id, -amt, 'payment', qt.title, o.id);
     if (service === 'pharmacy' && qt.details.request_id) {
       const rq = await t.one("UPDATE rx_requests SET status='accepted', order_id=$1, updated_at=now() WHERE id=$2 AND status='quoted' RETURNING prescription_id", [o.id, qt.details.request_id]);
@@ -479,7 +499,9 @@ app.post('/api/driver/location', auth('driver'), wrap(async (req, res) => {
 app.get('/api/driver/jobs', auth('driver'), wrap(async (req, res) => {
   const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready')) OR (o.service='pharmacy' AND o.status IN ('paid','packing','ready'))) ORDER BY o.priority DESC, o.id`);
   const mine = await db.q(ORDER_SQL + " WHERE o.driver_id=$1 AND o.status NOT IN ('completed','delivered','cancelled','rejected') ORDER BY o.id", [req.user.id]);
-  res.json({ pool: pool.map(o => shape(o)), mine: mine.map(o => shape(o)) });
+  await closeStaleBids();
+  const bids = await db.q("SELECT id, order_id, ask, counter, status FROM pay_bids WHERE driver_id=$1 AND created_at > now() - interval '2 hours' ORDER BY id DESC", [req.user.id]);
+  res.json({ pool: pool.map(o => shape(o)), mine: mine.map(o => shape(o)), bids: bids.map(b => ({ ...b, ask: num(b.ask), counter: b.counter === null ? null : num(b.counter) })), max_multiple: SETTINGS.negotiation.max_multiple, auto_pct: SETTINGS.negotiation.auto_pct });
 }));
 app.post('/api/driver/jobs/:id/accept', auth('driver'), wrap(async (req, res) => {
   const id = parseInt(req.params.id);
@@ -513,14 +535,16 @@ app.get('/api/driver/earnings', auth('driver'), wrap(async (req, res) => {
 // ---------- admin ----------
 const staff = auth('admin', 'agent');
 app.get('/api/admin/stats', staff, wrap(async (req, res) => {
-  const byService = await db.q(`SELECT service, COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv, COALESCE(SUM(commission),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '30 days' GROUP BY service ORDER BY gmv DESC`);
+  const byService = await db.q(`SELECT service, COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '30 days' GROUP BY service ORDER BY gmv DESC`);
   const daily = await db.q(`SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`);
-  const today = await db.one(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv, COALESCE(SUM(commission),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > date_trunc('day', now())`);
+  const today = await db.one(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > date_trunc('day', now())`);
+  const losses = await db.one(`SELECT COUNT(*)::int AS n FROM orders WHERE status NOT IN ('cancelled','rejected') AND profit < 0 AND created_at > now() - interval '30 days'`);
+  await closeStaleBids(); const bids = await db.one(`SELECT COUNT(*)::int AS n FROM pay_bids WHERE status='pending'`);
   const live = await db.one(`SELECT COUNT(*)::int AS n FROM orders WHERE status NOT IN ('completed','delivered','returned','cancelled','rejected')`);
   const drivers = await db.one(`SELECT COUNT(*) FILTER (WHERE online)::int AS online, COUNT(*)::int AS total FROM users WHERE role='driver'`);
   const customers = await db.one(`SELECT COUNT(*)::int AS n FROM users WHERE role='customer'`);
   const cancels = await db.one(`SELECT COUNT(*)::int AS n FROM order_events WHERE note LIKE 'Driver cancelled%' AND created_at > now() - interval '30 days'`);
-  res.json({ byService: byService.map(x => ({ ...x, gmv: num(x.gmv), revenue: num(x.revenue) })), daily: daily.map(x => ({ ...x, gmv: num(x.gmv) })), today: { ...today, gmv: num(today.gmv), revenue: num(today.revenue) }, live: live.n, drivers, customers: customers.n, driver_cancels: cancels.n });
+  res.json({ byService: byService.map(x => ({ ...x, gmv: num(x.gmv), revenue: num(x.revenue) })), daily: daily.map(x => ({ ...x, gmv: num(x.gmv) })), today: { ...today, gmv: num(today.gmv), revenue: num(today.revenue) }, live: live.n, drivers, customers: customers.n, driver_cancels: cancels.n, losses: losses.n, bids_pending: bids.n });
 }));
 app.get('/api/admin/orders', staff, wrap(async (req, res) => {
   const w = []; const p = [];
@@ -576,7 +600,7 @@ async function fleetData() {
   const requests = pool.map(o => { const p = (o.details || {}).pickup || C.geocode(o.sub);
     const near = free.map(d => { const k = C.km(p, d); return { driver_id: d.id, name: d.name, vehicle: d.vehicle, plate: d.plate, km: +k.toFixed(1), eta: Math.round(k / 22 * 60) + 2, fits: vehicleFits(o, d.vehicle), tired: d.tired }; })
       .sort((a, b) => (b.fits - a.fits) || (a.tired - b.tired) || (a.km - b.km)).slice(0, 3);
-    return { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
+    return { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, driver_pay: num(o.driver_pay), profit: profitNow(o), trip_km: (o.details || {}).km || null, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
   });
   return { drivers: D, requests, max_hours: max, updated: new Date().toISOString() };
 }
@@ -585,17 +609,9 @@ app.post('/api/admin/orders/:id/assign', staff, wrap(async (req, res) => {
   const id = parseInt(req.params.id);
   let driverId = parseInt(req.body.driver_id);
   if (!driverId) { const f = await fleetData(); const r = f.requests.find(x => x.id === id); if (!r || !r.nearest.length) fail(400, 'No free driver nearby right now'); driverId = r.nearest[0].driver_id; }
-  await db.tx(async t => {
-    const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'This request already has a driver');
-    const d = await t.one("SELECT * FROM users WHERE id=$1 AND role='driver' AND active", [driverId]); if (!d) fail(404, 'Driver not found');
-    if (!d.online) fail(400, `${d.name} is offline`);
-    const busy = await t.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} LIMIT 1`, [d.id]); if (busy) fail(400, `${d.name} is already on a job`);
-    const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
-    await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, updated_at=now() WHERE id=$3', [d.id, next, id]);
-    const dist = C.km((o.details || {}).pickup, d);
-    await event(t, id, next, `Assigned by ${req.user.name} to ${d.name}${d.plate ? ' · ' + d.plate : ''}${dist != null ? `, ${dist.toFixed(1)} km away` : ''}`, req.user.name);
-  });
-  const o = await getOrder(id); emitOrder(o, true); io.to('user:' + driverId).emit('assigned', o); io.to('admin').emit('fleet'); res.json(o);
+  const d = await db.one('SELECT name, plate, lat, lng FROM users WHERE id=$1', [driverId]); const o0 = await db.one('SELECT details FROM orders WHERE id=$1', [id]);
+  const dist = d && o0 ? C.km((o0.details || {}).pickup, d) : null;
+  res.json(await giveJob(id, driverId, null, `Assigned by ${req.user.name} to ${d ? d.name : 'driver'}${d && d.plate ? ' · ' + d.plate : ''}${dist != null ? `, ${dist.toFixed(1)} km away` : ''}`, req.user.name));
 }));
 app.get('/api/admin/support', staff, wrap(async (req, res) => {
   res.json(await db.q(`SELECT DISTINCT ON (s.customer_id) s.customer_id, u.name, u.phone, s.body, s.from_role, s.created_at FROM support s JOIN users u ON u.id=s.customer_id ORDER BY s.customer_id, s.id DESC`));
@@ -606,6 +622,7 @@ app.put('/api/admin/settings', auth('admin'), wrap(async (req, res) => {
   if (b.commission) { const c = {}; for (const k of Object.keys(C.FLOWS)) c[k] = Math.min(0.5, Math.max(0, num(b.commission[k] ?? SETTINGS.commission[k]))); await db.q("INSERT INTO settings(key,value) VALUES('commission',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(c)]); }
   if (b.fees) { const f = { ...SETTINGS.fees }; for (const k of Object.keys(f)) if (b.fees[k] !== undefined) f[k] = Math.max(0, num(b.fees[k])); await db.q("INSERT INTO settings(key,value) VALUES('fees',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(f)]); }
   if (b.rx_valid_days !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('rx_valid_days',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.min(180, Math.max(1, parseInt(b.rx_valid_days) || 30)))]);
+  for (const key of ['delivery_pricing', 'small_order', 'negotiation']) if (b[key]) { const v = { ...SETTINGS[key] }; for (const k of Object.keys(v)) if (b[key][k] !== undefined && b[key][k] !== '') v[k] = Math.max(0, num(b[key][k])); if (key === 'delivery_pricing') { v.rider_share = Math.min(1, v.rider_share); v.road_factor = Math.max(1, v.road_factor); } if (key === 'negotiation') { v.max_multiple = Math.max(1.1, v.max_multiple); v.ttl_min = Math.max(1, v.ttl_min); v.auto_pct = Math.min(1, v.auto_pct); } await db.q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2', [key, JSON.stringify(v)]); }
   if (b.pass_price !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('pass_price',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.max(0, num(b.pass_price)))]);
   await loadSettings(); io.emit('catalog'); res.json(SETTINGS);
 }));
@@ -623,6 +640,74 @@ io.on('connection', s => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+
+// ---------- rider pay negotiation ----------
+// The customer's price never changes. A raise comes out of Serendi's margin, within limits ops can set.
+async function giveJob(id, driverId, pay, note, actor) {
+  await db.tx(async t => {
+    const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'This job already has a driver');
+    const d = await t.one("SELECT * FROM users WHERE id=$1 AND role='driver' AND active", [driverId]); if (!d) fail(404, 'Driver not found');
+    if (!d.online) fail(400, `${d.name} is offline`);
+    const busy = await t.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} LIMIT 1`, [d.id]); if (busy) fail(400, `${d.name} is already on a job`);
+    const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
+    const newPay = pay == null ? num(o.driver_pay) : num(pay); const diff = newPay - num(o.driver_pay);
+    await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, driver_pay=$3, profit=COALESCE(profit, commission) - $4, updated_at=now() WHERE id=$5', [d.id, next, newPay, diff, id]);
+    await t.q("UPDATE pay_bids SET status='closed', updated_at=now() WHERE order_id=$1 AND status IN ('pending','countered') AND driver_id<>$2", [id, d.id]);
+    await event(t, id, next, note || `${d.name} accepted`, actor);
+  });
+  const o = await getOrder(id); emitOrder(o, true); io.to('user:' + driverId).emit('assigned', o); io.to('admin').emit('fleet'); io.to('admin').emit('bids'); return o;
+}
+const closeStaleBids = () => db.q("UPDATE pay_bids b SET status='closed', updated_at=now() FROM orders o WHERE o.id=b.order_id AND b.status IN ('pending','countered') AND (o.driver_id IS NOT NULL OR o.status IN ('cancelled','rejected','delivered','completed'))");
+const profitNow = o => o.profit === null || o.profit === undefined ? num(o.commission) : num(o.profit);
+app.post('/api/driver/jobs/:id/bid', auth('driver'), wrap(async (req, res) => {
+  const id = parseInt(req.params.id); const N = SETTINGS.negotiation;
+  const o = await db.one('SELECT * FROM orders WHERE id=$1', [id]); if (!o || !inPool(o)) fail(409, 'This job is no longer open');
+  if (!req.user.online) fail(400, 'Go online first');
+  const offered = num(o.driver_pay); const ask = Math.round(num(req.body.ask) / 10) * 10;
+  if (ask <= offered) fail(400, `Ask for more than the offer of Rs ${offered}`);
+  if (ask > offered * N.max_multiple) fail(400, `The most you can ask is Rs ${Math.round(offered * N.max_multiple)}`);
+  if (await db.one("SELECT 1 FROM pay_bids WHERE order_id=$1 AND driver_id=$2 AND status IN ('pending','countered')", [id, req.user.id])) fail(400, 'You already have a request open on this job');
+  const reason = clean(req.body.reason, 60) || 'No reason given';
+  const after = profitNow(o) - (ask - offered);
+  const auto = ask <= offered * (1 + N.auto_pct) && after >= N.min_profit;
+  const bid = await db.one('INSERT INTO pay_bids(order_id,driver_id,offered,ask,reason,status,decided_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *', [id, req.user.id, offered, ask, reason, auto ? 'accepted' : 'pending', auto ? 'auto' : null]);
+  if (auto) { const ord = await giveJob(id, req.user.id, ask, `${req.user.name} asked Rs ${ask} (${reason}). Agreed automatically.`, 'Serendi'); return res.json({ status: 'accepted', order: ord }); }
+  io.to('admin').emit('bids'); res.json({ status: 'pending', bid });
+}));
+app.get('/api/driver/bids', auth('driver'), wrap(async (req, res) => res.json((await db.q("SELECT * FROM pay_bids WHERE driver_id=$1 AND created_at > now() - interval '2 hours' ORDER BY id DESC", [req.user.id])).map(b => ({ ...b, offered: num(b.offered), ask: num(b.ask), counter: b.counter === null ? null : num(b.counter) })))));
+app.post('/api/driver/bids/:id/respond', auth('driver'), wrap(async (req, res) => {
+  const b = await db.one("SELECT * FROM pay_bids WHERE id=$1 AND driver_id=$2 AND status='countered'", [req.params.id, req.user.id]); if (!b) fail(404, 'No open counter-offer');
+  if (!req.body.accept) { await db.q("UPDATE pay_bids SET status='declined', decided_by='driver', updated_at=now() WHERE id=$1", [b.id]); io.to('admin').emit('bids'); return res.json({ status: 'declined' }); }
+  await db.q("UPDATE pay_bids SET status='accepted', updated_at=now() WHERE id=$1", [b.id]);
+  const o = await giveJob(b.order_id, req.user.id, num(b.counter), `${req.user.name} accepted Serendi's counter-offer of Rs ${num(b.counter)}`, req.user.name);
+  res.json({ status: 'accepted', order: o });
+}));
+app.get('/api/admin/bids', auth('admin', 'agent'), wrap(async (req, res) => {
+  await closeStaleBids();
+  const rows = await db.q(`SELECT b.*, u.name AS driver_name, u.vehicle, u.plate, u.lat, u.lng, o.ref, o.service, o.title, o.sub, o.amount, o.commission, o.profit, o.driver_pay AS current_pay, o.details
+    FROM pay_bids b JOIN users u ON u.id=b.driver_id JOIN orders o ON o.id=b.order_id WHERE b.status='pending' OR b.updated_at > now() - interval '30 minutes' ORDER BY (b.status='pending') DESC, b.id DESC LIMIT 40`);
+  res.json(rows.map(b => { const prof = b.profit === null ? num(b.commission) : num(b.profit); const k = C.km({ lat: b.lat, lng: b.lng }, (b.details || {}).pickup);
+    return { id: b.id, order_id: b.order_id, ref: b.ref, service: b.service, title: b.title, sub: b.sub, driver_id: b.driver_id, driver_name: b.driver_name, vehicle: b.vehicle, plate: b.plate, offered: num(b.offered), ask: num(b.ask), counter: b.counter === null ? null : num(b.counter), reason: b.reason, status: b.status, decided_by: b.decided_by, created_at: b.created_at, amount: num(b.amount), profit_now: prof, profit_if_accepted: prof - (num(b.ask) - num(b.current_pay)), km_to_pickup: k == null ? null : +k.toFixed(1), trip_km: (b.details || {}).km || null }; }));
+}));
+app.post('/api/admin/bids/:id/decide', auth('admin', 'agent'), wrap(async (req, res) => {
+  const b = await db.one("SELECT * FROM pay_bids WHERE id=$1 AND status='pending'", [req.params.id]); if (!b) fail(404, 'This request is already decided');
+  const act = req.body.action;
+  if (act === 'accept') { await db.q("UPDATE pay_bids SET status='accepted', decided_by=$2, updated_at=now() WHERE id=$1", [b.id, req.user.name]); const o = await giveJob(b.order_id, b.driver_id, num(b.ask), `Serendi agreed to ${num(b.ask)} for the driver (${b.reason})`, req.user.name); io.to('user:' + b.driver_id).emit('bid', { id: b.id, status: 'accepted' }); return res.json(o); }
+  if (act === 'counter') { const c = Math.round(num(req.body.amount) / 10) * 10; if (c <= num(b.offered) || c >= num(b.ask)) fail(400, `Counter between Rs ${num(b.offered)} and Rs ${num(b.ask)}`); await db.q("UPDATE pay_bids SET status='countered', counter=$2, decided_by=$3, updated_at=now() WHERE id=$1", [b.id, c, req.user.name]); io.to('user:' + b.driver_id).emit('bid', { id: b.id, status: 'countered', counter: c }); io.to('admin').emit('bids'); return res.json({ ok: true }); }
+  if (act === 'decline') { await db.q("UPDATE pay_bids SET status='declined', decided_by=$2, updated_at=now() WHERE id=$1", [b.id, req.user.name]); io.to('user:' + b.driver_id).emit('bid', { id: b.id, status: 'declined' }); io.to('admin').emit('bids'); return res.json({ ok: true }); }
+  fail(400, 'Choose accept, counter or decline');
+}));
+app.post('/api/admin/orders/:id/boost', auth('admin', 'agent'), wrap(async (req, res) => {
+  const id = parseInt(req.params.id); const add = Math.max(10, Math.min(2000, Math.round(num(req.body.amount) / 10) * 10));
+  await db.tx(async t => {
+    const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'This job already has a driver');
+    await t.q('UPDATE orders SET driver_pay = driver_pay + $1, profit = COALESCE(profit, commission) - $1, updated_at=now() WHERE id=$2', [add, id]);
+    await event(t, id, o.status, `Serendi raised the rider pay by Rs ${add} to find a driver faster`, req.user.name);
+  });
+  const o = await getOrder(id); emitOrder(o, true); io.to('drivers').emit('boost', { ref: o.ref, pay: o.driver_pay }); io.to('admin').emit('fleet'); res.json(o);
+}));
+
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // ---------- demo fleet simulation ----------
@@ -631,8 +716,23 @@ let simBusy = false;
 async function simTick() {
   if (simBusy) return; simBusy = true;
   try {
+    const N = SETTINGS.negotiation;
+    const exp = await db.q("UPDATE pay_bids SET status='expired', updated_at=now() WHERE status IN ('pending','countered') AND created_at < now() - make_interval(mins => $1) RETURNING driver_id", [N.ttl_min || 3]);
+    for (const x of exp) io.to('user:' + x.driver_id).emit('bid', { status: 'expired' }); if (exp.length) io.to('admin').emit('bids');
     const sims = await db.q("SELECT * FROM users WHERE role='driver' AND sim AND online AND active");
     if (!sims.length) return;
+    // Demo: a free simulated driver sometimes asks for more on a job that has waited over 20 seconds.
+    if (Math.random() < 0.35) {
+      const waiting = await db.one(`SELECT o.* FROM orders o WHERE o.driver_id IS NULL AND o.created_at < now() - interval '20 seconds' AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service IN ('food','pharmacy') AND o.status NOT IN ('placed','picked_up','delivered','cancelled','rejected'))) AND NOT EXISTS (SELECT 1 FROM pay_bids b WHERE b.order_id=o.id) ORDER BY o.id LIMIT 1`);
+      const busyIds = (await db.q(`SELECT driver_id FROM orders o WHERE driver_id IS NOT NULL AND ${ACTIVE_SQL}`)).map(x => x.driver_id);
+      const free = sims.filter(d => !busyIds.includes(d.id));
+      if (waiting && free.length && inPool(waiting)) {
+        const near = free.map(d => ({ d, k: C.km(d, (waiting.details || {}).pickup) ?? 99 })).sort((a, b) => a.k - b.k)[0].d;
+        const offered = num(waiting.driver_pay); const ask = Math.round(offered * (1.3 + Math.random() * 0.2) / 10) * 10;
+        await db.q("INSERT INTO pay_bids(order_id,driver_id,offered,ask,reason,status) VALUES($1,$2,$3,$4,$5,'pending')", [waiting.id, near.id, offered, ask, ['Long distance', 'Heavy traffic', 'Rain', 'Late night'][Math.floor(Math.random() * 4)]]);
+        io.to('admin').emit('bids');
+      }
+    }
     const jobs = await db.q(`SELECT * FROM orders o WHERE driver_id = ANY($1) AND ${ACTIVE_SQL}`, [sims.map(x => x.id)]);
     for (const d of sims) {
       const o = jobs.find(j => j.driver_id === d.id);

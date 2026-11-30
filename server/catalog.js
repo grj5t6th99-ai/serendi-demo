@@ -97,12 +97,17 @@ const CONTROLLED = ['tramadol', 'morphine', 'codeine', 'pethidine', 'fentanyl', 
 
 const DEFAULT_SETTINGS = {
   commission: { flights: 0, hotels: 0.15, food: 0.18, rides: 0.11, catering: 0.10, rentals: 0.15, delivery: 0.15, pharmacy: 0.08 },
-  fees: { flight_service: 1500, food_delivery: 150, food_service: 60, cod_fee: 100, cancel_credit: 200, driver_food_pay: 250, late_credit: 150, pharmacy_delivery: 150 },
+  fees: { flight_service: 1500, food_service: 60, cod_fee: 100, cancel_credit: 200, late_credit: 150 },
   pass_price: 549,
   usd_rate: 300,
   support_target_min: 3,
   max_hours: 10,
-  rx_valid_days: 30
+  rx_valid_days: 30,
+  // Food and pharmacy delivery: customer pays base + per km (road distance about 1.3 x straight line); rider gets a share, never below the minimum.
+  delivery_pricing: { base: 100, per_km: 30, road_factor: 1.3, rider_share: 0.85, min_rider_pay: 150, max_km: 25 },
+  small_order: { threshold: 1500, fee: 100 },
+  // Rider pay requests: asks within auto_pct of the offer are agreed instantly if Serendi still makes at least min_profit.
+  negotiation: { auto_pct: 0.2, min_profit: 0, ttl_min: 3, max_multiple: 2 }
 };
 
 module.exports = { SHOP, CONTROLLED, PLACES, geocode, km, AP, DEST, AIR, FLIGHT_ADDONS, RIDES, SIZES, SPEEDS, OCCASIONS, STYLES, DRIVER_DAY, CDW_DAY, FLOWS, FINAL, STATUS_LABEL, TRANS, SERVICE_PARTNER, DEFAULT_SETTINGS };

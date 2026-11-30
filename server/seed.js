@@ -102,8 +102,10 @@ async function run() {
   const settings = DEFAULT_SETTINGS;
   const mk = async (o, daysAgo) => {
     const created = new Date(Date.now() - daysAgo * 864e5 - Math.floor(rnd() * 8) * 36e5);
-    const row = await one(`INSERT INTO orders(service,customer_id,partner_id,driver_id,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,created_at,updated_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$13) RETURNING id`, [o.service, o.customer, o.partner || null, o.driver || null, o.status, o.title, o.sub, o.amount, o.commission || 0, o.driver_pay || 0, o.pay || 'card', o.details || {}, created]);
+    const shop = ['food', 'pharmacy'].includes(o.service), ride = ['rides', 'delivery'].includes(o.service);
+    const profit = ride ? o.amount - (o.driver_pay || 0) : shop ? (o.commission || 0) + (o.fee || 0) - (o.driver_pay || 0) : (o.commission || 0);
+    const row = await one(`INSERT INTO orders(service,customer_id,partner_id,driver_id,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,created_at,updated_at,profit)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$13,$14) RETURNING id`, [o.service, o.customer, o.partner || null, o.driver || null, o.status, o.title, o.sub, o.amount, o.commission || 0, o.driver_pay || 0, o.pay || 'card', o.details || {}, created, profit]);
     await q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + row.id), row.id]);
     await q('INSERT INTO order_events(order_id,status,note,actor,created_at) VALUES($1,$2,$3,$4,$5)', [row.id, o.status, 'Imported history', 'system', created]);
   };
@@ -114,12 +116,12 @@ async function run() {
     const n = 3 + Math.floor(rnd() * 5);
     for (let k = 0; k < n; k++) {
       const c = pick(customers); const svc = pick(['food', 'food', 'food', 'rides', 'rides', 'rides', 'delivery', 'hotels', 'flights', 'rentals', 'pharmacy', 'pharmacy']);
-      if (svc === 'food') { const m = pick(menus); const amt = Number(m.price) * 2 + 210; await mk({ service: 'food', customer: c, partner: m.partner_id, driver: pick(drivers), status: 'delivered', title: m.pname, sub: '2 × ' + m.name, amount: amt, commission: Math.round((amt - 210) * settings.commission.food), driver_pay: settings.fees.driver_food_pay }, d); }
+      if (svc === 'food') { const m = pick(menus); const fee = pick([160, 190, 220, 250, 310]); const amt = Number(m.price) * 2 + fee + 60; await mk({ service: 'food', customer: c, partner: m.partner_id, driver: pick(drivers), status: 'delivered', title: m.pname, sub: '2 × ' + m.name, amount: amt, commission: Math.round(Number(m.price) * 2 * settings.commission.food) + 60, fee, driver_pay: Math.max(150, Math.round(fee * 0.85 / 10) * 10), details: { fee_delivery: fee } }, d); }
       if (svc === 'rides') { const r = pick(RIDES); await mk({ service: 'rides', customer: c, driver: pick(drivers), status: 'completed', title: r.n + ' ride', sub: 'Colombo 03 → ' + pick(['Nugegoda', 'Rajagiriya', 'Mount Lavinia', 'Fort Railway Station', 'BIA Airport']), amount: r.p, commission: Math.round(r.p * settings.commission.rides), driver_pay: Math.round(r.p * (1 - settings.commission.rides)), pay: pick(['card', 'cash', 'wallet']) }, d); }
       if (svc === 'delivery') { const amt = pick([570, 700, 1000, 1400]); await mk({ service: 'delivery', customer: c, driver: pick(drivers), status: 'delivered', title: 'Parcel to ' + pick(['Kandy', 'Galle', 'Kurunegala', 'Negombo']), sub: 'Small, up to 5 kg · Same day', amount: amt, commission: Math.round(amt * 0.15), driver_pay: Math.round(amt * 0.85) }, d); }
       if (svc === 'hotels') { const r = pick(rooms); const amt = Number(r.price) * 2; await mk({ service: 'hotels', customer: c, partner: r.partner_id, status: 'completed', title: r.pname + ', ' + r.city, sub: r.name + ' · 2 nights', amount: amt, commission: Math.round(amt * settings.commission.hotels) }, d); }
       if (svc === 'flights') { const a = pick(AIR); const to = pick(Object.keys(DEST)); const amt = Math.round(DEST[to].p * a.m) + settings.fees.flight_service; await mk({ service: 'flights', customer: c, status: 'completed', title: `CMB → ${to}, ${a.n}`, sub: '1 traveller', amount: amt, commission: settings.fees.flight_service }, d); }
-      if (svc === 'pharmacy') { const pr = pick(prods); const amt = Number(pr.price) * 2 + 150; await mk({ service: 'pharmacy', customer: c, partner: pr.partner_id, driver: pick(drivers), status: 'delivered', title: pr.pname, sub: '2 × ' + pr.name, amount: amt, commission: Math.round((amt - 150) * 0.08), driver_pay: settings.fees.driver_food_pay }, d); }
+      if (svc === 'pharmacy') { const pr = pick(prods); const sub = Number(pr.price) * 2; const fee = pick([160, 190, 220, 250]); const small = sub < 1500 ? 100 : 0; const amt = sub + fee + small; await mk({ service: 'pharmacy', customer: c, partner: pr.partner_id, driver: pick(drivers), status: 'delivered', title: pr.pname, sub: '2 × ' + pr.name, amount: amt, commission: Math.round(sub * 0.08), fee: fee + small, driver_pay: Math.max(150, Math.round(fee * 0.85 / 10) * 10), details: { fee_delivery: fee, fee_small: small } }, d); }
       if (svc === 'rentals') { await mk({ service: 'rentals', customer: c, partner: partnerIds.rental[0], status: 'returned', title: 'Toyota Axio with driver', sub: '3 days · BIA', amount: (11000 + 4500) * 3, commission: Math.round((11000 + 4500) * 3 * 0.15) }, d); }
     }
   }

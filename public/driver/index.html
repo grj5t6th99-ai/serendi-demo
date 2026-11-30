@@ -38,6 +38,8 @@
 .lang{display:flex;gap:4px}
 .lang button{border:0;border-radius:9px;background:rgba(255,255,255,.12);color:#fff;font-weight:700;min-height:36px;padding:0 9px;font-size:13px}
 .lang button.on{background:#fff;color:#123d22}
+.chip{min-height:38px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--app);color:var(--ink);font-weight:600;font-size:13.5px;cursor:pointer}
+.chip.on{background:#123d22;border-color:#123d22;color:#fff}
 .confirm{background:color-mix(in srgb,var(--bad) 10%,var(--app));border-radius:14px;padding:12px;margin-top:10px;font-size:14px}
 </style>
 </head>
@@ -50,11 +52,11 @@
 {
 const { icon, esc, api } = SR;
 const L = {
-  en: { online: 'You are online', offline: 'You are offline', goon: 'Go online to receive rides and deliveries.', jobs: 'New jobs', mine: 'My jobs', earn: 'Earnings', accept: 'Accept', cancel: 'Cancel job', none: 'No jobs nearby right now. Keep the app open.', today: 'Today', jobsToday: 'Jobs today', total: 'All time', youkeep: 'You keep', collect: 'Collect cash', pickup: 'Pickup', drop: 'Drop-off', sure: 'Cancel this job? The customer gets a Rs 200 credit and goes first in line for the next driver. Frequent cancellations lower your priority.', yes: 'Yes, cancel', no: 'Keep the job', ontoday: 'Online today', rest: 'You have been online for over {h} hours today. Please take a break before your next job.', loc: 'Location', demo: 'Demo (Colombo)', real: 'My phone GPS', assigned: 'Operations assigned you a job' },
-  si: { online: 'ඔබ සබැඳිව සිටී', offline: 'ඔබ නොබැඳිව සිටී', goon: 'ගමන් සහ බෙදාහැරීම් ලබා ගැනීමට සබැඳි වන්න.', jobs: 'නව කාර්යයන්', mine: 'මගේ කාර්යයන්', earn: 'ඉපැයීම්', accept: 'පිළිගන්න', cancel: 'කාර්යය අවලංගු කරන්න', none: 'දැනට ළඟ කාර්යයන් නැත.', today: 'අද', jobsToday: 'අද කාර්යයන්', total: 'මුළු', youkeep: 'ඔබට ලැබේ', collect: 'මුදල් ලබාගන්න', pickup: 'ලබාගන්නා ස්ථානය', drop: 'බාරදෙන ස්ථානය', sure: 'මෙම කාර්යය අවලංගු කරනවාද? පාරිභෝගිකයාට රු. 200 ක ණයක් ලැබේ.', yes: 'ඔව්, අවලංගු කරන්න', no: 'කාර්යය තබාගන්න', ontoday: 'අද සබැඳි කාලය', rest: 'ඔබ අද පැය {h} කට වඩා සබැඳිව සිටී. කරුණාකර විවේකයක් ගන්න.', loc: 'ස්ථානය', assigned: 'මෙහෙයුම් කණ්ඩායම ඔබට කාර්යයක් පැවරුවා' },
-  ta: { online: 'நீங்கள் ஆன்லைனில் உள்ளீர்கள்', offline: 'நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', goon: 'சவாரிகள் மற்றும் டெலிவரிகளைப் பெற ஆன்லைனுக்கு வாருங்கள்.', jobs: 'புதிய வேலைகள்', mine: 'என் வேலைகள்', earn: 'வருமானம்', accept: 'ஏற்றுக்கொள்', cancel: 'வேலையை ரத்து செய்', none: 'இப்போது அருகில் வேலைகள் இல்லை.', today: 'இன்று', jobsToday: 'இன்றைய வேலைகள்', total: 'மொத்தம்', youkeep: 'உங்களுக்கு', collect: 'பணம் வசூலிக்கவும்', pickup: 'ஏற்றும் இடம்', drop: 'இறக்கும் இடம்', sure: 'இந்த வேலையை ரத்து செய்யவா? வாடிக்கையாளருக்கு ரூ. 200 கடன் கிடைக்கும்.', yes: 'ஆம், ரத்து செய்', no: 'வேலையை வைத்துக்கொள்', ontoday: 'இன்று ஆன்லைன்', rest: 'இன்று {h} மணி நேரத்திற்கும் மேலாக ஆன்லைனில் உள்ளீர்கள். தயவுசெய்து ஓய்வெடுங்கள்.', loc: 'இருப்பிடம்', assigned: 'செயல்பாட்டுக் குழு உங்களுக்கு ஒரு வேலையை ஒதுக்கியது' }
+  en: { instant: 'Approved instantly', askmore: 'Ask for more', why: 'Why?', send: 'Send request', waiting: 'Waiting for Serendi. You asked {x}', countered: 'Serendi offers {x}', declinedb: 'Serendi kept the offer at {x}', expiredb: 'No answer in time. You can still accept the offer.', decl: 'No thanks', online: 'You are online', offline: 'You are offline', goon: 'Go online to receive rides and deliveries.', jobs: 'New jobs', mine: 'My jobs', earn: 'Earnings', accept: 'Accept', cancel: 'Cancel job', none: 'No jobs nearby right now. Keep the app open.', today: 'Today', jobsToday: 'Jobs today', total: 'All time', youkeep: 'You keep', collect: 'Collect cash', pickup: 'Pickup', drop: 'Drop-off', sure: 'Cancel this job? The customer gets a Rs 200 credit and goes first in line for the next driver. Frequent cancellations lower your priority.', yes: 'Yes, cancel', no: 'Keep the job', ontoday: 'Online today', rest: 'You have been online for over {h} hours today. Please take a break before your next job.', loc: 'Location', demo: 'Demo (Colombo)', real: 'My phone GPS', assigned: 'Operations assigned you a job' },
+  si: { instant: 'වහාම අනුමත වේ', askmore: 'වැඩි මුදලක් ඉල්ලන්න', why: 'හේතුව?', send: 'ඉල්ලීම යවන්න', waiting: 'Serendi පිළිතුර බලාපොරොත්තුවෙන්. ඔබ ඉල්ලුවේ {x}', countered: 'Serendi {x} ලබා දෙයි', declinedb: 'Serendi {x} ලෙසම තබා ගත්තා', expiredb: 'කාලය ඉකුත් විය. මුල් මුදල තවමත් පිළිගත හැක.', decl: 'එපා', online: 'ඔබ සබැඳිව සිටී', offline: 'ඔබ නොබැඳිව සිටී', goon: 'ගමන් සහ බෙදාහැරීම් ලබා ගැනීමට සබැඳි වන්න.', jobs: 'නව කාර්යයන්', mine: 'මගේ කාර්යයන්', earn: 'ඉපැයීම්', accept: 'පිළිගන්න', cancel: 'කාර්යය අවලංගු කරන්න', none: 'දැනට ළඟ කාර්යයන් නැත.', today: 'අද', jobsToday: 'අද කාර්යයන්', total: 'මුළු', youkeep: 'ඔබට ලැබේ', collect: 'මුදල් ලබාගන්න', pickup: 'ලබාගන්නා ස්ථානය', drop: 'බාරදෙන ස්ථානය', sure: 'මෙම කාර්යය අවලංගු කරනවාද? පාරිභෝගිකයාට රු. 200 ක ණයක් ලැබේ.', yes: 'ඔව්, අවලංගු කරන්න', no: 'කාර්යය තබාගන්න', ontoday: 'අද සබැඳි කාලය', rest: 'ඔබ අද පැය {h} කට වඩා සබැඳිව සිටී. කරුණාකර විවේකයක් ගන්න.', loc: 'ස්ථානය', assigned: 'මෙහෙයුම් කණ්ඩායම ඔබට කාර්යයක් පැවරුවා' },
+  ta: { instant: 'உடனே அங்கீகரிக்கப்படும்', askmore: 'கூடுதல் தொகை கேளுங்கள்', why: 'காரணம்?', send: 'கோரிக்கையை அனுப்பு', waiting: 'Serendi பதிலுக்காக காத்திருக்கிறது. நீங்கள் கேட்டது {x}', countered: 'Serendi {x} வழங்குகிறது', declinedb: 'Serendi {x} தொகையையே வைத்துள்ளது', expiredb: 'நேரம் முடிந்தது. அசல் தொகையை இன்னும் ஏற்கலாம்.', decl: 'வேண்டாம்', online: 'நீங்கள் ஆன்லைனில் உள்ளீர்கள்', offline: 'நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', goon: 'சவாரிகள் மற்றும் டெலிவரிகளைப் பெற ஆன்லைனுக்கு வாருங்கள்.', jobs: 'புதிய வேலைகள்', mine: 'என் வேலைகள்', earn: 'வருமானம்', accept: 'ஏற்றுக்கொள்', cancel: 'வேலையை ரத்து செய்', none: 'இப்போது அருகில் வேலைகள் இல்லை.', today: 'இன்று', jobsToday: 'இன்றைய வேலைகள்', total: 'மொத்தம்', youkeep: 'உங்களுக்கு', collect: 'பணம் வசூலிக்கவும்', pickup: 'ஏற்றும் இடம்', drop: 'இறக்கும் இடம்', sure: 'இந்த வேலையை ரத்து செய்யவா? வாடிக்கையாளருக்கு ரூ. 200 கடன் கிடைக்கும்.', yes: 'ஆம், ரத்து செய்', no: 'வேலையை வைத்துக்கொள்', ontoday: 'இன்று ஆன்லைன்', rest: 'இன்று {h} மணி நேரத்திற்கும் மேலாக ஆன்லைனில் உள்ளீர்கள். தயவுசெய்து ஓய்வெடுங்கள்.', loc: 'இருப்பிடம்', assigned: 'செயல்பாட்டுக் குழு உங்களுக்கு ஒரு வேலையை ஒதுக்கியது' }
 };
-const S = { me: null, tab: 'jobs', pool: [], mine: [], earn: null, lang: 'en', confirm: null, gps: 'demo', pos: null, hBase: 0, hAt: Date.now(), gpsErr: '' };
+const S = { me: null, tab: 'jobs', pool: [], mine: [], bids: [], bidFor: null, bidAdd: 100, bidWhy: 'Long distance', earn: null, lang: 'en', confirm: null, gps: 'demo', pos: null, hBase: 0, hAt: Date.now(), gpsErr: '' };
 try { S.gps = localStorage.getItem('serendi_gps') || 'demo'; } catch (e) {}
 const t = k => (L[S.lang] && L[S.lang][k]) || L.en[k];
 const root = document.getElementById('app');
@@ -79,8 +81,23 @@ ${o.service === 'pharmacy' && d.rx ? `<p style="margin:8px 0 0"><span class="pil
 ${cash || cod ? `<p style="margin:8px 0 0"><span class="pill warn">${t('collect')}: ${money(cash + cod)}</span></p>` : ''}
 ${mine ? `<p style="margin:8px 0 0"><span class="pill">${esc(o.status_label)}</span>${waitFood ? ` <span class="muted">Wait for the ${o.service === 'pharmacy' ? 'pharmacy' : 'kitchen'} to mark it ready</span>` : ''}</p>` : ''}
 <div class="acts">${mine ? acts.map(x => `<button class="btn ok" data-act="step" data-id="${o.id}" data-to="${x.to}">${esc(x.label)}</button>`).join('') + (['accepted', 'arrived', 'preparing', 'ready', 'paid', 'packing'].includes(o.status) ? `<button class="btn bad" data-act="ask" data-id="${o.id}">${t('cancel')}</button>` : '')
-  : `<button class="btn ok" data-act="accept" data-id="${o.id}">${t('accept')} · ${money(o.driver_pay)}</button>`}</div>
+  : `${bidOf(o) && bidOf(o).status === 'countered' ? '' : `<button class="btn ok" data-act="accept" data-id="${o.id}">${t('accept')} · ${money(o.driver_pay)}</button>`}${bidOf(o) && ['pending', 'countered'].includes(bidOf(o).status) ? '' : `<button class="btn ghost" data-act="bidopen" data-id="${o.id}">${t('askmore')}</button>`}`}</div>
+${mine ? '' : bidBlock(o)}
 ${S.confirm === o.id ? `<div class="confirm">${t('sure')}<div class="acts"><button class="btn bad" data-act="release" data-id="${o.id}">${t('yes')}</button><button class="btn ghost" data-act="keep">${t('no')}</button></div></div>` : ''}</article>`;
+}
+const REASONS = ['Long distance', 'Heavy traffic', 'Rain', 'Late night', 'Heavy load'];
+const bidOf = o => S.bids.find(x => x.order_id === o.id && x.status !== 'closed');
+function bidBlock(o) {
+  const b = bidOf(o);
+  if (b && b.status === 'pending') return `<div class="confirm" style="background:#fff6e0"><b>${t('waiting').replace('{x}', money(b.ask))}</b></div>`;
+  if (b && b.status === 'countered') return `<div class="confirm" style="background:#e9f7ee"><b>${t('countered').replace('{x}', money(b.counter))}</b><div class="acts"><button class="btn ok" data-act="bidresp" data-id="${b.id}" data-y="1">${t('accept')} · ${money(b.counter)}</button><button class="btn ghost" data-act="bidresp" data-id="${b.id}" data-y="0">${t('decl')}</button></div></div>`;
+  if (S.bidFor === o.id) { const room = o.driver_pay * (S.maxMul - 1); const opts = [50, 100, 150, 200, 300, 500].filter(n => n <= room).slice(0, 4); if (!opts.includes(S.bidAdd)) S.bidAdd = opts[Math.min(1, opts.length - 1)] || 50; const inst = n => n <= o.driver_pay * S.autoPct;
+    return `<div class="confirm" style="background:#f2f0ff"><div class="row" style="gap:6px;flex-wrap:wrap">${opts.map(n => `<button class="chip${S.bidAdd === n ? ' on' : ''}" data-act="bidadd" data-a="${n}">+${money(n)}${inst(n) ? ' ⚡' : ''}</button>`).join('')}</div>${opts.some(inst) ? `<p class="muted" style="margin:6px 0 0;font-size:13px">⚡ ${t('instant')}</p>` : ''}
+<p style="margin:8px 0 4px" class="muted">${t('why')}</p><div class="row" style="gap:6px;flex-wrap:wrap">${REASONS.map(r => `<button class="chip${S.bidWhy === r ? ' on' : ''}" data-act="bidwhy" data-a="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+<div class="acts"><button class="btn ok" data-act="bidsend" data-id="${o.id}" data-ask="${o.driver_pay + S.bidAdd}">${t('send')} · ${money(o.driver_pay + S.bidAdd)}</button><button class="btn ghost" data-act="bidclose">${t('decl')}</button></div></div>`; }
+  if (b && b.status === 'declined') return `<p class="muted" style="margin:8px 0 0">${t('declinedb').replace('{x}', money(o.driver_pay))}</p>`;
+  if (b && b.status === 'expired') return `<p class="muted" style="margin:8px 0 0">${t('expiredb')}</p>`;
+  return '';
 }
 const hoursNow = () => S.hBase + (S.me && S.me.online ? (Date.now() - S.hAt) / 36e5 : 0);
 const fmtH = h => `${Math.floor(h)}h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')}m`;
@@ -113,7 +130,7 @@ ${S.gpsErr ? `<p style="margin:6px 0 0;font-size:13px;opacity:.9">${S.gpsErr}</p
 ${hoursNow() >= (m.max_hours || 10) ? `<p style="margin:10px 0 0;background:#ffdfd9;color:#7a1308;border-radius:12px;padding:10px 12px;font-weight:700;font-size:14px">${t('rest').replace('{h}', m.max_hours || 10)}</p>` : ''}
 <nav class="nav">${[['jobs', t('jobs') + (m.online && S.pool.length ? ` (${S.pool.length})` : '')], ['mine', t('mine') + (S.mine.length ? ` (${S.mine.length})` : '')], ['earn', t('earn')]].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-a="${k}">${l}</button>`).join('')}</nav></header><main class="wrap">${body}</main>`;
 }
-async function loadJobs() { const r = await api('/driver/jobs'); S.pool = r.pool; S.mine = r.mine; }
+async function loadJobs() { const r = await api('/driver/jobs'); S.pool = r.pool; S.mine = r.mine; S.bids = r.bids || []; S.maxMul = r.max_multiple || 2; S.autoPct = r.auto_pct || 0; }
 root.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return; const a = b.dataset.act;
   try {
@@ -122,6 +139,12 @@ root.addEventListener('click', async e => {
     if (a === 'accept') { b.disabled = true; const o = await api(`/driver/jobs/${b.dataset.id}/accept`, {}); await loadJobs(); S.tab = 'mine'; view(); SR.toast(`Job ${o.ref} is yours`); }
     if (a === 'step') { b.disabled = true; const o = await api(`/orders/${b.dataset.id}/status`, { to: b.dataset.to }); await loadJobs(); view(); SR.toast(`${o.ref}: ${o.status_label}`); }
     if (a === 'gps') { S.gps = b.dataset.a; S.gpsErr = ''; try { localStorage.setItem('serendi_gps', S.gps); } catch (e) {} view(); sendLocation(); }
+    if (a === 'bidopen') { S.bidFor = +b.dataset.id; view(); }
+    if (a === 'bidclose') { S.bidFor = null; view(); }
+    if (a === 'bidadd') { S.bidAdd = +b.dataset.a; view(); }
+    if (a === 'bidwhy') { S.bidWhy = b.dataset.a; view(); }
+    if (a === 'bidsend') { b.disabled = true; const r = await api(`/driver/jobs/${b.dataset.id}/bid`, { ask: +b.dataset.ask, reason: S.bidWhy }); S.bidFor = null; await loadJobs(); if (r.status === 'accepted') { S.tab = 'mine'; SR.toast(`Agreed: ${money(r.order.driver_pay)}. ${r.order.ref} is yours.`); } else SR.toast('Request sent to Serendi'); view(); }
+    if (a === 'bidresp') { b.disabled = true; const r = await api(`/driver/bids/${b.dataset.id}/respond`, { accept: b.dataset.y === '1' }); await loadJobs(); if (r.status === 'accepted') { S.tab = 'mine'; SR.toast(`${r.order.ref} is yours at ${money(r.order.driver_pay)}`); } view(); }
     if (a === 'ask') { S.confirm = +b.dataset.id; view(); }
     if (a === 'keep') { S.confirm = null; view(); }
     if (a === 'release') { await api(`/driver/jobs/${b.dataset.id}/release`, {}); S.confirm = null; await loadJobs(); view(); SR.toast('Job cancelled. The customer was credited and rematched.'); }
@@ -138,6 +161,8 @@ async function boot() {
     jobs: async () => { const before = S.pool.length; await loadJobs(); if (S.me.online && S.pool.length > before) { SR.toast('New job nearby'); try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} } view(); },
     order: async () => { await loadJobs(); view(); },
     assigned: async o => { await loadJobs(); S.tab = 'mine'; view(); SR.toast(`${t('assigned')}: ${o.ref}`); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} },
+    bid: async x => { await loadJobs(); view(); if (x && x.status === 'countered') SR.toast(t('countered').replace('{x}', money(x.counter))); if (x && x.status === 'declined') SR.toast('Serendi kept the original offer'); try { navigator.vibrate && navigator.vibrate(150); } catch (e) {} },
+    boost: async x => { await loadJobs(); view(); if (S.me.online && x) SR.toast(`Pay raised on ${x.ref}: ${money(x.pay)}`); },
     reset: () => SR.logout()
   });
 }

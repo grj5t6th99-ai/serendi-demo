@@ -35,7 +35,7 @@ async function migrate() {
 }
 
 async function dropAll() {
-  await pool.query('DROP TABLE IF EXISTS reminders, rx_requests, prescriptions, family, driver_shifts, support, wallet_tx, order_events, orders, items, users, partners, settings CASCADE');
+  await pool.query('DROP TABLE IF EXISTS pay_bids, reminders, rx_requests, prescriptions, family, driver_shifts, support, wallet_tx, order_events, orders, items, users, partners, settings CASCADE');
 }
 
 module.exports = { pool, q, one, tx, migrate, dropAll };

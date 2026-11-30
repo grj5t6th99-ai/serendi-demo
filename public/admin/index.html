@@ -31,6 +31,10 @@ main{padding:24px clamp(16px,3vw,36px);max-width:1320px;width:100%}
 .kpi b{display:block;font-size:26px;letter-spacing:-.01em;white-space:nowrap;margin-top:2px}
 .kpi.hi{background:var(--brand);color:#fff;border-color:var(--brand)}
 .kpi.hi span{color:rgba(255,255,255,.85)}
+.kpi.warn{border-color:#f4b740;background:#fff8e6}
+.neg{color:#c4320a;font-weight:700}
+.bid{border:1px solid #f4b740;background:#fffaf0;border-radius:14px;padding:12px;margin-bottom:10px}
+.bid .row{gap:8px}.bid .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
 .bars{display:flex;align-items:flex-end;gap:6px;height:220px;padding-top:24px}
 .bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;height:100%;min-width:0}
@@ -79,7 +83,7 @@ tr.sel td{background:var(--tint)}
 .pin b{transform:rotate(45deg);color:#fff;font:800 11px var(--f)}
 .leaflet-tooltip{font-family:var(--f)}
 @media(max-width:1200px){.fleet{grid-template-columns:minmax(0,1fr)}.fside{max-height:none}}
-@media(max-width:1360px){.split{grid-template-columns:minmax(0,1fr)}.split .panel{position:static;order:-1}}
+@media(max-width:1560px){.split{grid-template-columns:minmax(0,1fr)}.split .panel{position:static;order:-1}}
 @media(max-width:1100px){.grid2{grid-template-columns:minmax(0,1fr)}.panel{position:static}}
 @media(max-width:760px){.shell{grid-template-columns:minmax(0,1fr)}.side{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:10px}.side .brand,.side .who{display:none}.side button{flex:none}}
 </style>
@@ -106,15 +110,23 @@ function dash() {
   const max = Math.max(1, ...s.daily.map(d => d.gmv)); const smax = Math.max(1, ...s.byService.map(x => x.gmv));
   const totGmv = s.byService.reduce((a, x) => a + x.gmv, 0), totRev = s.byService.reduce((a, x) => a + x.revenue, 0);
   return `<div class="ph"><div class="grow"><h1>${money(totGmv)} booked in 30 days</h1><p class="muted">Serendi earned ${money(totRev)} of it. Live view, updates as orders move.</p></div></div>
-<div class="kpis"><div class="kpi hi"><span>Live orders now</span><b>${s.live}</b></div><div class="kpi"><span>Orders today</span><b>${s.today.orders}</b></div><div class="kpi"><span>Booked today</span><b>${money(s.today.gmv)}</b></div><div class="kpi"><span>Revenue today</span><b>${money(s.today.revenue)}</b></div><div class="kpi"><span>Drivers online</span><b>${s.drivers.online} of ${s.drivers.total}</b></div><div class="kpi"><span>Customers</span><b>${s.customers}</b></div><div class="kpi"><span>Driver cancellations, 30 days</span><b>${s.driver_cancels}</b></div></div>
+<div class="kpis"><div class="kpi hi"><span>Live orders now</span><b>${s.live}</b></div><div class="kpi"><span>Orders today</span><b>${s.today.orders}</b></div><div class="kpi"><span>Booked today</span><b>${money(s.today.gmv)}</b></div><div class="kpi"><span>Revenue today</span><b>${money(s.today.revenue)}</b></div><div class="kpi"><span>Drivers online</span><b>${s.drivers.online} of ${s.drivers.total}</b></div><div class="kpi"><span>Customers</span><b>${s.customers}</b></div><div class="kpi"><span>Driver cancellations, 30 days</span><b>${s.driver_cancels}</b></div><div class="kpi${s.losses ? ' warn' : ''}"><span>Orders that lost money, 30 days</span><b>${s.losses}</b></div><button class="kpi${s.bids_pending ? ' hi' : ''}" data-act="sec" data-a="fleet" style="text-align:left;cursor:pointer;font:inherit"><span>Rider pay requests waiting</span><b>${s.bids_pending}</b></button></div>
 <div class="grid2"><section class="card"><h2 style="font-size:17px">Bookings per day, last 14 days</h2><div class="bars">${s.daily.map(d => `<div title="${esc(d.day)}: ${money(d.gmv)}, ${d.orders} orders"><i style="height:${Math.max(1, d.gmv / max * 100)}%"></i><small>${dd(d.day)}</small></div>`).join('')}</div></section>
 <section class="card"><h2 style="font-size:17px;margin-bottom:8px">By service, 30 days</h2>${s.byService.map(x => `<div class="hb" style="--c:${SR.SVC[x.service].c}"><span>${SR.SVC[x.service].n}</span><i style="width:${Math.max(2, x.gmv / smax * 100)}%"></i><span class="price">${money(x.gmv)}</span></div><div class="muted" style="margin:-4px 0 4px 106px">${x.orders} order${x.orders === 1 ? '' : 's'} · revenue ${money(x.revenue)}</div>`).join('')}</section></div>`;
+}
+const pmoney = v => v == null ? '–' : `<span class="${v < 0 ? 'neg' : ''}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</span>`;
+function profitRows(o) {
+  const d = o.details || {}; const ride = ['rides', 'delivery'].includes(o.service), shop = ['food', 'pharmacy'].includes(o.service);
+  const rows = [];
+  if (ride) rows.push(['Customer paid', money(o.amount)], ['Driver gets', '− ' + money(o.driver_pay)]);
+  else { rows.push(['Commission', money(o.commission)]); if (shop) { if (d.fee_delivery) rows.push([`Delivery fee${d.km ? ', ' + d.km + ' km' : ''}`, money(d.fee_delivery)]); if (d.fee_small) rows.push(['Small order fee', money(d.fee_small)]); rows.push(['Rider gets', '− ' + money(o.driver_pay)]); } }
+  return rows.map(([a, v]) => `<tr><td>${a}</td><td>${v}</td></tr>`).join('') + `<tr><td><b>Serendi profit</b></td><td><b>${pmoney(o.profit)}</b></td></tr>`;
 }
 function orderPanel(o) {
   if (!o) return `<aside class="card panel"><p class="muted">Select an order to see its timeline and act on it.</p></aside>`;
   const acts = (o.actions || []).filter(a => a.by.includes(S.me.role)); const d = o.details || {};
   return `<aside class="card panel"><div class="row"><div class="grow"><span class="muted">${esc(o.ref)} · ${svcTag(o.service)}</span><h2>${esc(o.title)}</h2></div><span class="pill ${tone(o.status)}">${esc(o.status_label)}</span></div><p class="muted" style="margin:4px 0 10px">${esc(o.sub)}</p>
-<table><tr><td>Customer</td><td>${esc(o.customer_name)}<br><span class="muted">${esc(o.customer_phone)}</span></td></tr>${o.partner_name ? `<tr><td>Partner</td><td>${esc(o.partner_name)}</td></tr>` : ''}${o.driver_name ? `<tr><td>Driver</td><td>${esc(o.driver_name)} · ${esc(o.driver_plate || '')}</td></tr>` : ''}<tr><td>Amount</td><td class="price">${money(o.amount)} <span class="muted">${esc(o.pay_method)}${o.paid ? ', paid' : ''}</span></td></tr><tr><td>Serendi revenue</td><td>${money(o.commission)}</td></tr>${o.driver_pay ? `<tr><td>Driver pay</td><td>${money(o.driver_pay)}</td></tr>` : ''}${o.service === 'catering' ? `<tr><td>Event total</td><td>${money(d.total || 0)}, balance ${money(d.balance || 0)}</td></tr>` : ''}</table>
+<table><tr><td>Customer</td><td>${esc(o.customer_name)}<br><span class="muted">${esc(o.customer_phone)}</span></td></tr>${o.partner_name ? `<tr><td>Partner</td><td>${esc(o.partner_name)}</td></tr>` : ''}${o.driver_name ? `<tr><td>Driver</td><td>${esc(o.driver_name)} · ${esc(o.driver_plate || '')}</td></tr>` : ''}<tr><td>Amount</td><td class="price">${money(o.amount)} <span class="muted">${esc(o.pay_method)}${o.paid ? ', paid' : ''}</span></td></tr>${profitRows(o)}${o.service === 'catering' ? `<tr><td>Event total</td><td>${money(d.total || 0)}, balance ${money(d.balance || 0)}</td></tr>` : ''}</table>
 ${(d.lines || []).length ? `<details style="margin-top:8px"><summary class="muted">Price lines</summary>${d.lines.map(([a, v]) => `<div class="row"><span class="grow">${esc(a)}</span><span>${money(v)}</span></div>`).join('')}</details>` : ''}
 <h3 style="font-size:15px;margin:14px 0 4px">Timeline</h3>${(o.events || []).map(e => `<div class="ev"><time>${SR.when(e.created_at)}</time><span><b>${esc(e.status)}</b>${e.note ? ' · ' + esc(e.note) : ''}${e.actor ? ` <span class="muted">(${esc(e.actor)})</span>` : ''}</span></div>`).join('')}
 <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">${acts.map(a => `<button class="btn" data-act="step" data-id="${o.id}" data-to="${a.to}">${esc(a.label)}</button>`).join('')}${!['cancelled', 'rejected', 'completed', 'delivered', 'returned'].includes(o.status) ? `<button class="btn bad" data-act="refund" data-id="${o.id}">Cancel and refund to wallet</button>` : ''}</div></aside>`;
@@ -123,7 +135,7 @@ function orders() {
   const svcs = ['', ...Object.keys(SR.SVC)];
   return `<div class="ph"><div class="grow"><h1>Orders</h1><p class="muted">Every booking across the seven services. New ones appear at the top as they happen.</p></div></div>
 <div class="tools"><div class="chips">${svcs.map(s => `<button class="chip${S.fsvc === s ? ' on' : ''}" data-act="fsvc" data-a="${s}">${s ? SR.SVC[s].n : 'All'}</button>`).join('')}</div><label class="row" style="gap:8px"><span class="switch"><input type="checkbox" id="livef"${S.live ? ' checked' : ''}><i></i></span><span>Live only</span></label><input type="search" id="oq" placeholder="Ref, customer, phone" value="${esc(S.q)}" aria-label="Search orders"></div>
-<div class="split"><div class="card scroll" style="padding:0"><table><thead><tr><th>Ref</th><th>Time</th><th>Service</th><th>Customer</th><th>Order</th><th>Status</th><th class="num">Amount</th></tr></thead><tbody>${S.orders.map(o => `<tr class="click${S.sel && S.sel.id === o.id ? ' sel' : ''}" data-act="open" data-id="${o.id}"><td>${esc(o.ref)}</td><td class="muted">${SR.when(o.created_at)}</td><td>${svcTag(o.service)}</td><td>${esc(o.customer_name)}</td><td>${esc(o.title)}</td><td><span class="pill ${tone(o.status)}">${esc(o.status_label)}</span></td><td class="num">${money(o.amount)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No orders match.</td></tr>'}</tbody></table></div>${orderPanel(S.sel)}</div>`;
+<div class="split"><div class="card scroll" style="padding:0"><table><thead><tr><th>Ref</th><th>Time</th><th>Service</th><th>Customer</th><th>Order</th><th>Status</th><th class="num">Amount</th><th class="num">Serendi profit</th></tr></thead><tbody>${S.orders.map(o => `<tr class="click${S.sel && S.sel.id === o.id ? ' sel' : ''}" data-act="open" data-id="${o.id}"><td>${esc(o.ref)}</td><td class="muted">${SR.when(o.created_at)}</td><td>${svcTag(o.service)}</td><td>${esc(o.customer_name)}</td><td>${esc(o.title)}</td><td><span class="pill ${tone(o.status)}">${esc(o.status_label)}</span></td><td class="num">${money(o.amount)}</td><td class="num">${pmoney(o.profit)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No orders match.</td></tr>'}</tbody></table></div>${orderPanel(S.sel)}</div>`;
 }
 function desk() {
   const D = S.desk, C = S.cat; if (!C) return '<p class="empty">Loading…</p>';
@@ -153,13 +165,18 @@ function support() {
 }
 function settings() {
   const s = S.settings; if (!s) return '<p class="empty">Loading…</p>'; const ro = isAdmin() ? '' : ' disabled';
+  const dp = s.delivery_pricing || {}, so = s.small_order || {}, ng = s.negotiation || {};
   return `<div class="ph"><div class="grow"><h1>Settings</h1><p class="muted">Commission and fees apply to new orders immediately.</p></div></div>
 <form id="setf" class="grid2"><section class="card"><h2 style="font-size:17px;margin-bottom:10px">Commission by service</h2><div class="form2">${Object.keys(SR.SVC).map(k => `<label class="field"><span>${SR.SVC[k].n} (%)</span><input type="number" min="0" max="50" step="0.5" name="c_${k}" value="${+(s.commission[k] * 100).toFixed(1)}"${ro}></label>`).join('')}</div></section>
-<section class="card"><h2 style="font-size:17px;margin-bottom:10px">Fees and promises (Rs)</h2><div class="form2">${[['flight_service', 'Flight service fee per ticket'], ['food_delivery', 'Food delivery fee'], ['food_service', 'Food service fee'], ['cod_fee', 'Cash-on-delivery fee'], ['cancel_credit', 'Driver-cancel credit to customer'], ['late_credit', 'Late food credit'], ['driver_food_pay', 'Rider pay per food or pharmacy order'], ['pharmacy_delivery', 'Pharmacy delivery fee']].map(([k, l]) => `<label class="field"><span>${l}</span><input type="number" min="0" name="f_${k}" value="${s.fees[k]}"${ro}></label>`).join('')}<label class="field"><span>Prescriptions accepted for (days)</span><input type="number" min="1" max="180" name="rx_valid_days" value="${s.rx_valid_days || 30}"${ro}></label><label class="field"><span>Serendi Pass per month</span><input type="number" min="0" name="pass_price" value="${s.pass_price}"${ro}></label></div></section>
+<section class="card"><h2 style="font-size:17px;margin-bottom:10px">Fees and promises (Rs)</h2><div class="form2">${[['flight_service', 'Flight service fee per ticket'], ['food_service', 'Food service fee'], ['cod_fee', 'Cash-on-delivery fee'], ['cancel_credit', 'Driver-cancel credit to customer'], ['late_credit', 'Late food credit']].map(([k, l]) => `<label class="field"><span>${l}</span><input type="number" min="0" name="f_${k}" value="${s.fees[k]}"${ro}></label>`).join('')}<label class="field"><span>Prescriptions accepted for (days)</span><input type="number" min="1" max="180" name="rx_valid_days" value="${s.rx_valid_days || 30}"${ro}></label><label class="field"><span>Serendi Pass per month</span><input type="number" min="0" name="pass_price" value="${s.pass_price}"${ro}></label></div></section>
+${setBox('Delivery price by distance (food and pharmacy)', 'Customer pays base + per km × road distance. The rider gets a share of that, never below the minimum.', [['dp_base', 'Base fee (Rs)', dp.base], ['dp_per_km', 'Per km (Rs)', dp.per_km], ['dp_road_factor', 'Road distance factor', dp.road_factor, 0.05], ['dp_rider_share', 'Rider share of delivery fee (%)', Math.round(dp.rider_share * 100)], ['dp_min_rider_pay', 'Minimum rider pay (Rs)', dp.min_rider_pay], ['dp_max_km', 'Furthest delivery (km)', dp.max_km]], ro)}
+${setBox('Small order fee', 'Added when the basket is below the threshold, so small orders never lose money.', [['so_threshold', 'Basket below (Rs)', so.threshold], ['so_fee', 'Fee (Rs)', so.fee]], ro)}
+${setBox('Rider pay negotiation', 'Riders can ask for more before taking a job. The customer price never changes.', [['ng_auto_pct', 'Auto-approve up to (% above offer)', Math.round(ng.auto_pct * 100)], ['ng_min_profit', 'Serendi must keep at least (Rs)', ng.min_profit], ['ng_max_multiple', 'Largest ask (× the offer)', ng.max_multiple, 0.1], ['ng_ttl_min', 'Requests expire after (minutes)', ng.ttl_min]], ro)}
 ${isAdmin() ? `<div><button class="btn" type="submit">Save settings</button></div>` : ''}</form>
 ${isAdmin() ? `<section class="card" style="margin-top:16px"><h2 style="font-size:17px">AI prescription reading</h2><p class="muted">Sends a sample prescription to Claude to confirm the API key works.</p><button class="btn ghost sm" data-act="aitest">${icon('shield', 16)} Test AI reading</button>${S.aiMsg ? `<p style="margin:10px 0 0" class="${S.aiOk ? '' : 'err'}">${esc(S.aiMsg)}</p>` : ''}</section>` : ''}
 ${isAdmin() ? `<section class="card" style="margin-top:16px"><h2 style="font-size:17px">Reset the demo</h2><p class="muted">Puts all sample data back to the start. Everyone is signed out.</p>${S.resetAsk ? `<div class="row"><button class="btn bad sm" data-act="reset">Yes, reset everything</button><button class="btn ghost sm" data-act="noreset">Keep data</button></div>` : `<button class="btn ghost sm" data-act="askreset">${icon('refresh', 16)} Reset demo data</button>`}</section>` : ''}`;
 }
+const setBox = (h, p, fields, ro) => `<section class="card"><h2 style="font-size:17px;margin-bottom:4px">${h}</h2><p class="muted" style="margin:0 0 10px">${p}</p><div class="form2">${fields.map(([n, l, v, step]) => `<label class="field"><span>${l}</span><input type="number" min="0" step="${step || 1}" name="${n}" value="${v ?? ''}"${ro}></label>`).join('')}</div></section>`;
 const STC = { available: '#1d7a3e', on_job: '#ff8a1f', offline: '#8a86a6' };
 const hrs = h => `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
 const ago = s => { const m = Math.round((Date.now() - new Date(s)) / 60000); return m < 1 ? 'now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ago'; };
@@ -171,11 +188,20 @@ function fleet() {
 <div class="fleet"><div><div id="fmap" role="img" aria-label="Map of drivers and waiting requests"></div><div class="legend"><span><i style="background:${STC.available}"></i>Available</span><span><i style="background:${STC.on_job}"></i>On a job</span><span><i style="background:${STC.offline}"></i>Offline</span><span><i style="background:#d92d20"></i>Waiting request</span><span><i style="background:transparent;border:2px solid #d92d20"></i>Over ${f.max_hours} hours</span></div></div><div class="fside" id="fside">${fleetSide()}</div></div>
 <h2 style="font-size:19px;margin:22px 0 10px">Drivers today</h2><div class="card scroll" style="padding:0" id="ftable">${fleetTable()}</div>`;
 }
+function bidsBox() {
+  const all = S.bids || []; const open = all.filter(b => b.status === 'pending'); const done = all.filter(b => b.status !== 'pending').slice(0, 3);
+  if (!open.length && !done.length) return '';
+  const st = { accepted: ['Agreed', 'ok'], declined: ['Declined', 'bad'], countered: ['Counter sent', 'warn'], expired: ['Expired', ''], closed: ['Job taken by another driver', ''] };
+  return `<h3 style="font-size:16px;margin:0 0 8px">Rider pay requests${open.length ? ` <span class="pill warn">${open.length} waiting</span>` : ''}</h3>${open.map(b => { const mid = Math.round((b.offered + b.ask) / 20) * 10;
+    return `<div class="bid"><div class="row"><div class="grow"><b>${esc(b.driver_name)}</b> asks <b>${money(b.ask)}</b> <span class="muted">(offer ${money(b.offered)}, +${money(b.ask - b.offered)})</span><br><span class="muted">${esc(b.ref)} · ${svcTag(b.service)} · ${esc(b.title)}${b.km_to_pickup != null ? ` · ${b.km_to_pickup} km to pickup` : ''}${b.trip_km ? `, ${b.trip_km} km trip` : ''}</span><br>Reason: ${esc(b.reason)}</div></div>
+<p style="margin:6px 0 0">Serendi profit ${pmoney(b.profit_now)} → ${pmoney(b.profit_if_accepted)} if agreed</p>${isAdmin() || S.me.role === 'agent' ? `<div class="acts"><button class="btn sm" data-act="bid" data-id="${b.id}" data-x="accept">Agree ${money(b.ask)}</button>${mid > b.offered && mid < b.ask ? `<button class="btn sm ghost" data-act="bid" data-id="${b.id}" data-x="counter" data-amt="${mid}">Counter ${money(mid)}</button>` : ''}<button class="btn sm ghost" data-act="bid" data-id="${b.id}" data-x="decline">Decline</button></div>` : ''}</div>`; }).join('')}
+${done.map(b => `<p class="muted" style="margin:0 0 6px">${esc(b.driver_name)} · ${esc(b.ref)} · asked ${money(b.ask)}${b.counter ? `, countered ${money(b.counter)}` : ''}: <span class="pill ${(st[b.status] || ['', ''])[1]}">${(st[b.status] || [b.status])[0]}</span>${b.decided_by === 'auto' ? ' (automatic)' : ''}</p>`).join('')}<hr style="border:0;border-top:1px solid var(--line);margin:10px 0 14px">`;
+}
 function fleetSide() {
   const f = S.fleet;
-  if (!f.requests.length) return `<div class="req"><b>No one is waiting</b><p class="muted" style="margin:4px 0 0">Book a ride or a parcel in the customer app and it appears here with the nearest drivers.</p></div>`;
-  return f.requests.map(r => `<article class="req${r.priority ? ' pri' : ''}"><div class="row"><div class="grow"><span class="muted">${esc(r.ref)} · ${svcTag(r.service)} · waiting ${ago(r.created_at)}</span><h3 style="font-size:16px;margin-top:2px">${esc(r.title)}</h3><span class="muted">${esc(r.sub)} · ${esc(r.customer_name)}</span></div></div>
-${r.priority ? '<p style="margin:6px 0 0"><span class="pill warn">A driver cancelled on this customer: priority</span></p>' : ''}<p class="muted" style="margin:6px 0">Needs: ${esc(r.needs)}</p>
+  if (!f.requests.length) return bidsBox() + `<div class="req"><b>No one is waiting</b><p class="muted" style="margin:4px 0 0">Book a ride or a parcel in the customer app and it appears here with the nearest drivers.</p></div>`;
+  return bidsBox() + f.requests.map(r => `<article class="req${r.priority ? ' pri' : ''}"><div class="row"><div class="grow"><span class="muted">${esc(r.ref)} · ${svcTag(r.service)} · waiting ${ago(r.created_at)}</span><h3 style="font-size:16px;margin-top:2px">${esc(r.title)}</h3><span class="muted">${esc(r.sub)} · ${esc(r.customer_name)}</span></div></div>
+${r.priority ? '<p style="margin:6px 0 0"><span class="pill warn">A driver cancelled on this customer: priority</span></p>' : ''}<p class="muted" style="margin:6px 0">Needs: ${esc(r.needs)}</p><div class="row" style="margin:0 0 8px"><span class="grow">Rider pay <b>${money(r.driver_pay)}</b> · Serendi keeps ${pmoney(r.profit)}</span><button class="btn ghost sm" data-act="boost" data-id="${r.id}" title="Raise the rider pay to find a driver faster. The customer price stays the same.">Boost +Rs 50</button></div>
 ${r.nearest.length ? r.nearest.map((n, i) => `<div class="near"><span class="grow"><b>${esc(n.name)}</b>${i === 0 && n.fits ? ' <span class="pill ok">Best match</span>' : ''}${!n.fits ? ' <span class="pill">Different vehicle</span>' : ''}${n.tired ? ' <span class="pill bad">Over hours</span>' : ''}<br><span class="muted">${esc(n.vehicle)} · ${esc(n.plate)} · ${n.km} km · about ${n.eta} min</span></span><button class="btn sm${i === 0 ? '' : ' ghost'}" data-act="assign" data-id="${r.id}" data-d="${n.driver_id}">Assign</button></div>`).join('') : '<p class="err">No free driver online right now.</p>'}
 <button class="btn ghost sm" style="margin-top:8px" data-act="locate" data-lat="${r.pickup.lat}" data-lng="${r.pickup.lng}">${icon('pin', 16)} Show on map</button></article>`).join('');
 }
@@ -207,7 +233,7 @@ function drawFleet() {
   }
 }
 let ft;
-function refreshFleet() { clearTimeout(ft); ft = setTimeout(async () => { if (S.sec !== 'fleet') return; try { S.fleet = await api('/admin/fleet'); } catch (e) { return; } const side = document.getElementById('fside'), tab = document.getElementById('ftable'); if (!side || !tab) return view(); side.innerHTML = fleetSide(); tab.innerHTML = fleetTable(); const h = document.querySelector('.ph h1'); if (h) { const free = S.fleet.drivers.filter(d => d.status === 'available').length, n = S.fleet.requests.length; h.textContent = `${free} drivers free, ${n} request${n === 1 ? '' : 's'} waiting`; } document.querySelectorAll('.kpis .kpi b').forEach((b, i) => { const k = ['available', 'on_job', 'offline'][i]; b.textContent = k ? S.fleet.drivers.filter(d => d.status === k).length : S.fleet.drivers.filter(d => d.tired && d.online).length; }); drawFleet(); }, 700); }
+function refreshFleet() { clearTimeout(ft); ft = setTimeout(async () => { if (S.sec !== 'fleet') return; try { [S.fleet, S.bids] = await Promise.all([api('/admin/fleet'), api('/admin/bids')]); } catch (e) { return; } const side = document.getElementById('fside'), tab = document.getElementById('ftable'); if (!side || !tab) return view(); side.innerHTML = fleetSide(); tab.innerHTML = fleetTable(); const h = document.querySelector('.ph h1'); if (h) { const free = S.fleet.drivers.filter(d => d.status === 'available').length, n = S.fleet.requests.length; h.textContent = `${free} drivers free, ${n} request${n === 1 ? '' : 's'} waiting`; } document.querySelectorAll('.kpis .kpi b').forEach((b, i) => { const k = ['available', 'on_job', 'offline'][i]; b.textContent = k ? S.fleet.drivers.filter(d => d.status === k).length : S.fleet.drivers.filter(d => d.tired && d.online).length; }); drawFleet(); }, 700); }
 const RXV = { valid: ['Valid', 'ok'], review: ['Needs review', 'warn'], rejected: ['Not accepted', 'bad'] };
 function rxs() {
   const n = k => S.rxs.filter(x => x.verdict === k).length; const sel = S.rxs.find(x => x.id === S.rxSel);
@@ -227,7 +253,7 @@ function view() {
 async function enter(sec) {
   S.sec = sec;
   if (sec === 'dash') S.stats = await api('/admin/stats');
-  if (sec === 'fleet') S.fleet = await api('/admin/fleet');
+  if (sec === 'fleet') { S.fleet = await api('/admin/fleet'); S.bids = await api('/admin/bids'); }
   if (sec === 'rx') { S.rxs = await api('/admin/rx'); if (!S.cat) S.cat = await api('/catalog'); }
   if (sec === 'orders') { S.newOrders = 0; await loadOrders(); }
   if (sec === 'desk' && !S.cat) S.cat = await api('/catalog');
@@ -249,6 +275,8 @@ root.addEventListener('click', async e => {
   try {
     if (a === 'sec') await enter(b.dataset.a);
     if (a === 'assign') { b.disabled = true; const o = await api(`/admin/orders/${b.dataset.id}/assign`, { driver_id: +b.dataset.d }); SR.toast(`${o.ref} assigned to ${o.driver_name}`); S.fleet = await api('/admin/fleet'); refreshFleet(); }
+    if (a === 'bid') { b.disabled = true; const x = b.dataset.x; await api(`/admin/bids/${b.dataset.id}/decide`, { action: x, amount: +b.dataset.amt || undefined }); SR.toast({ accept: 'Agreed. The job is assigned to the driver.', counter: 'Counter-offer sent to the driver', decline: 'Request declined' }[x]); refreshFleet(); }
+    if (a === 'boost') { b.disabled = true; const o = await api(`/admin/orders/${b.dataset.id}/boost`, { amount: 50 }); SR.toast(`${o.ref}: rider pay now ${money(o.driver_pay)}`); refreshFleet(); }
     if (a === 'locate') { if (S.map && b.dataset.lat !== 'null') { S.map.flyTo([+b.dataset.lat, +b.dataset.lng], 15, { duration: .6 }); document.getElementById('fmap').scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
     if (a === 'rxopen') { S.rxSel = +b.dataset.id; view(); }
     if (a === 'fitall') { if (S.map && S.fleet) { const pts = S.fleet.drivers.filter(d => d.lat != null).map(d => [d.lat, d.lng]).concat(S.fleet.requests.map(r => [r.pickup.lat, r.pickup.lng])); if (pts.length) S.map.fitBounds(pts, { padding: [30, 30] }); } }
@@ -284,7 +312,9 @@ root.addEventListener('submit', async e => {
   e.preventDefault();
   try {
     if (e.target.id === 'rf') { const v = document.getElementById('rm').value.trim(); if (!v) return; await api('/support', { customer_id: S.thread, body: v }); S.msgs = await api('/support?customer_id=' + S.thread); S.threads = await api('/admin/support'); view(); }
-    if (e.target.id === 'setf') { const f = new FormData(e.target); const c = {}, fe = {}; for (const [k, v] of f) { if (k.startsWith('c_')) c[k.slice(2)] = +v / 100; if (k.startsWith('f_')) fe[k.slice(2)] = +v; } S.settings = await api('/admin/settings', { commission: c, fees: fe, pass_price: +f.get('pass_price'), rx_valid_days: +f.get('rx_valid_days') }, 'PUT'); SR.toast('Settings saved'); view(); }
+    if (e.target.id === 'setf') { const f = new FormData(e.target); const c = {}, fe = {}; for (const [k, v] of f) { if (k.startsWith('c_')) c[k.slice(2)] = +v / 100; if (k.startsWith('f_')) fe[k.slice(2)] = +v; } const grp = pre => { const o = {}; for (const [k, v] of f) if (k.startsWith(pre)) o[k.slice(pre.length)] = +v; return o; };
+      const dp = grp('dp_'), ng = grp('ng_'); dp.rider_share = dp.rider_share / 100; ng.auto_pct = ng.auto_pct / 100;
+      S.settings = await api('/admin/settings', { commission: c, fees: fe, pass_price: +f.get('pass_price'), rx_valid_days: +f.get('rx_valid_days'), delivery_pricing: dp, small_order: grp('so_'), negotiation: ng }, 'PUT'); SR.toast('Settings saved'); view(); }
   } catch (er) { SR.toast(er.message); }
 });
 root.addEventListener('keydown', async e => { if (e.target.id === 'oq' && e.key === 'Enter') { S.q = e.target.value.trim(); await loadOrders(); view(); } });
@@ -300,6 +330,7 @@ async function boot() {
       if (S.sec === 'fleet') { refreshFleet(); return; }
       soon(async () => { if (S.sec === 'dash') S.stats = await api('/admin/stats'); if (S.sec === 'orders') await loadOrders(); if (['dash', 'orders'].includes(S.sec) || isNew) view(); }); },
     fleet: () => refreshFleet(),
+    bids: () => { if (S.sec === 'fleet') return refreshFleet(); soon(async () => { if (S.sec === 'dash') { S.stats = await api('/admin/stats'); view(); } }); },
     rx: () => soon(async () => { if (S.sec === 'rx') { S.rxs = await api('/admin/rx'); view(); } }),
     assigned: () => {},
     support: m => { if (m.from_role === 'customer') SR.toast('New support message'); soon(async () => { if (S.sec === 'support') { S.threads = await api('/admin/support'); if (S.thread === m.customer_id) S.msgs = await api('/support?customer_id=' + S.thread); view(); } }); },
