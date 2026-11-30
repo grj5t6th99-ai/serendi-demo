@@ -30,14 +30,15 @@ const FLOWS = {
   rides: ['requested', 'accepted', 'arrived', 'on_trip', 'completed'],
   catering: ['booked', 'confirmed', 'tasting', 'completed'],
   rentals: ['booked', 'confirmed', 'handed_over', 'returned'],
-  delivery: ['placed', 'accepted', 'picked_up', 'delivered']
+  delivery: ['placed', 'accepted', 'picked_up', 'delivered'],
+  pharmacy: ['paid', 'packing', 'ready', 'picked_up', 'delivered']
 };
 const FINAL = ['completed', 'delivered', 'returned'];
 const STATUS_LABEL = {
   booked: 'Booked', ticketed: 'E-ticket issued', completed: 'Completed', pending: 'Waiting for the hotel', confirmed: 'Confirmed',
   checked_in: 'Checked in', placed: 'Order placed', accepted: 'Accepted', preparing: 'Being prepared', ready: 'Ready for pickup',
   picked_up: 'Picked up', delivered: 'Delivered', requested: 'Finding a driver', arrived: 'Driver has arrived', on_trip: 'On the trip',
-  tasting: 'Menu tasting done', handed_over: 'Vehicle handed over', returned: 'Returned', cancelled: 'Cancelled', rejected: 'Declined'
+  tasting: 'Menu tasting done', paid: 'Paid, sent to the pharmacy', packing: 'Being packed', handed_over: 'Vehicle handed over', returned: 'Returned', cancelled: 'Cancelled', rejected: 'Declined'
 };
 // Who may move an order from one status to the next. Accepting a driver job is a separate endpoint.
 const TRANS = {
@@ -47,7 +48,8 @@ const TRANS = {
   rides: [['accepted', 'arrived', ['driver', 'admin'], 'I have arrived'], ['arrived', 'on_trip', ['driver', 'admin'], 'Start trip'], ['on_trip', 'completed', ['driver', 'admin'], 'End trip']],
   catering: [['booked', 'confirmed', ['partner', 'admin'], 'Confirm event'], ['booked', 'rejected', ['partner', 'admin'], 'Decline'], ['confirmed', 'tasting', ['partner', 'admin'], 'Tasting done'], ['tasting', 'completed', ['partner', 'admin'], 'Event delivered']],
   rentals: [['booked', 'confirmed', ['partner', 'admin'], 'Confirm vehicle'], ['booked', 'rejected', ['partner', 'admin'], 'Decline'], ['confirmed', 'handed_over', ['partner', 'admin'], 'Hand over keys'], ['handed_over', 'returned', ['partner', 'admin'], 'Vehicle returned']],
-  delivery: [['accepted', 'picked_up', ['driver', 'admin'], 'Parcel collected'], ['picked_up', 'delivered', ['driver', 'admin'], 'Delivered']]
+  delivery: [['accepted', 'picked_up', ['driver', 'admin'], 'Parcel collected'], ['picked_up', 'delivered', ['driver', 'admin'], 'Delivered']],
+  pharmacy: [['paid', 'packing', ['partner', 'admin'], 'Start packing'], ['paid', 'rejected', ['partner', 'admin'], 'Decline'], ['packing', 'ready', ['partner', 'admin'], 'Ready for pickup'], ['ready', 'picked_up', ['driver', 'admin'], 'Picked up medicines'], ['picked_up', 'delivered', ['driver', 'admin'], 'Delivered']]
 };
 
 // Known places for the demo. Pickup and drop-off text is matched to these to place it on the map.
@@ -87,15 +89,20 @@ function km(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-const SERVICE_PARTNER = { hotels: 'hotel', food: 'restaurant', catering: 'caterer', rentals: 'rental' };
+const SERVICE_PARTNER = { hotels: 'hotel', food: 'restaurant', catering: 'caterer', rentals: 'rental', pharmacy: 'pharmacy' };
+// Shop-style services: the partner prepares the order and a rider collects it.
+const SHOP = ['food', 'pharmacy'];
+// Demo list of controlled and psychotropic medicines that are never delivered through the app. Confirm the real list with the NMRA.
+const CONTROLLED = ['tramadol', 'morphine', 'codeine', 'pethidine', 'fentanyl', 'oxycodone', 'methadone', 'buprenorphine', 'diazepam', 'alprazolam', 'lorazepam', 'clonazepam', 'midazolam', 'nitrazepam', 'zolpidem', 'phenobarbital', 'ketamine', 'methylphenidate'];
 
 const DEFAULT_SETTINGS = {
-  commission: { flights: 0, hotels: 0.15, food: 0.18, rides: 0.11, catering: 0.10, rentals: 0.15, delivery: 0.15 },
-  fees: { flight_service: 1500, food_delivery: 150, food_service: 60, cod_fee: 100, cancel_credit: 200, driver_food_pay: 250, late_credit: 150 },
+  commission: { flights: 0, hotels: 0.15, food: 0.18, rides: 0.11, catering: 0.10, rentals: 0.15, delivery: 0.15, pharmacy: 0.08 },
+  fees: { flight_service: 1500, food_delivery: 150, food_service: 60, cod_fee: 100, cancel_credit: 200, driver_food_pay: 250, late_credit: 150, pharmacy_delivery: 150 },
   pass_price: 549,
   usd_rate: 300,
   support_target_min: 3,
-  max_hours: 10
+  max_hours: 10,
+  rx_valid_days: 30
 };
 
-module.exports = { PLACES, geocode, km, AP, DEST, AIR, FLIGHT_ADDONS, RIDES, SIZES, SPEEDS, OCCASIONS, STYLES, DRIVER_DAY, CDW_DAY, FLOWS, FINAL, STATUS_LABEL, TRANS, SERVICE_PARTNER, DEFAULT_SETTINGS };
+module.exports = { SHOP, CONTROLLED, PLACES, geocode, km, AP, DEST, AIR, FLIGHT_ADDONS, RIDES, SIZES, SPEEDS, OCCASIONS, STYLES, DRIVER_DAY, CDW_DAY, FLOWS, FINAL, STATUS_LABEL, TRANS, SERVICE_PARTNER, DEFAULT_SETTINGS };

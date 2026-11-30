@@ -94,10 +94,10 @@ tr.sel td{background:var(--tint)}
 {
 const { icon, esc, api, dd } = SR;
 const money = n => SR.fmt(n);
-const S = { me: null, sec: 'dash', stats: null, orders: [], fsvc: '', live: false, q: '', sel: null, partners: [], drivers: [], customers: [], threads: [], thread: null, msgs: [], settings: null, cat: null, desk: { svc: 'flights', phone: '+447700900123', name: '', from: 'CMB', to: 'DXB', date: '2026-12-14', pax: 1, airline: 'UL', addons: { pickup: true }, hotel: '', room: '', in: '2026-12-20', out: '2026-12-22', vehicle: '', rfrom: '2026-12-13', rto: '2026-12-16', pay: 'card' }, quote: null, resetAsk: false, newOrders: 0, fleet: null, map: null, mapView: null, layer: null, focus: null };
+const S = { me: null, sec: 'dash', stats: null, orders: [], fsvc: '', live: false, q: '', sel: null, partners: [], drivers: [], customers: [], threads: [], thread: null, msgs: [], settings: null, cat: null, desk: { svc: 'flights', phone: '+447700900123', name: '', from: 'CMB', to: 'DXB', date: '2026-12-14', pax: 1, airline: 'UL', addons: { pickup: true }, hotel: '', room: '', in: '2026-12-20', out: '2026-12-22', vehicle: '', rfrom: '2026-12-13', rto: '2026-12-16', pay: 'card' }, quote: null, resetAsk: false, newOrders: 0, rxs: [], rxSel: null, fleet: null, map: null, mapView: null, layer: null, focus: null };
 const root = document.getElementById('app');
 const isAdmin = () => S.me && S.me.role === 'admin';
-const SEC = [['dash', 'Dashboard', 'chart'], ['fleet', 'Fleet map', 'pin'], ['orders', 'Orders', 'list'], ['desk', 'Travel desk', 'plane'], ['partners', 'Partners', 'store'], ['drivers', 'Drivers', 'car'], ['customers', 'Customers', 'user'], ['support', 'Support', 'chat'], ['settings', 'Settings', 'cog']];
+const SEC = [['dash', 'Dashboard', 'chart'], ['fleet', 'Fleet map', 'pin'], ['orders', 'Orders', 'list'], ['rx', 'Prescriptions', 'pill'], ['desk', 'Travel desk', 'plane'], ['partners', 'Partners', 'store'], ['drivers', 'Drivers', 'car'], ['customers', 'Customers', 'user'], ['support', 'Support', 'chat'], ['settings', 'Settings', 'cog']];
 const svcTag = s => `<span class="svc" style="--c:${SR.SVC[s].c}"><i></i>${SR.SVC[s].n}</span>`;
 const tone = s => ['cancelled', 'rejected'].includes(s) ? 'bad' : ['completed', 'delivered', 'returned'].includes(s) ? 'ok' : ['placed', 'pending', 'booked', 'requested'].includes(s) ? 'warn' : '';
 
@@ -155,8 +155,9 @@ function settings() {
   const s = S.settings; if (!s) return '<p class="empty">Loading…</p>'; const ro = isAdmin() ? '' : ' disabled';
   return `<div class="ph"><div class="grow"><h1>Settings</h1><p class="muted">Commission and fees apply to new orders immediately.</p></div></div>
 <form id="setf" class="grid2"><section class="card"><h2 style="font-size:17px;margin-bottom:10px">Commission by service</h2><div class="form2">${Object.keys(SR.SVC).map(k => `<label class="field"><span>${SR.SVC[k].n} (%)</span><input type="number" min="0" max="50" step="0.5" name="c_${k}" value="${+(s.commission[k] * 100).toFixed(1)}"${ro}></label>`).join('')}</div></section>
-<section class="card"><h2 style="font-size:17px;margin-bottom:10px">Fees and promises (Rs)</h2><div class="form2">${[['flight_service', 'Flight service fee per ticket'], ['food_delivery', 'Food delivery fee'], ['food_service', 'Food service fee'], ['cod_fee', 'Cash-on-delivery fee'], ['cancel_credit', 'Driver-cancel credit to customer'], ['late_credit', 'Late food credit'], ['driver_food_pay', 'Rider pay per food order']].map(([k, l]) => `<label class="field"><span>${l}</span><input type="number" min="0" name="f_${k}" value="${s.fees[k]}"${ro}></label>`).join('')}<label class="field"><span>Serendi Pass per month</span><input type="number" min="0" name="pass_price" value="${s.pass_price}"${ro}></label></div></section>
+<section class="card"><h2 style="font-size:17px;margin-bottom:10px">Fees and promises (Rs)</h2><div class="form2">${[['flight_service', 'Flight service fee per ticket'], ['food_delivery', 'Food delivery fee'], ['food_service', 'Food service fee'], ['cod_fee', 'Cash-on-delivery fee'], ['cancel_credit', 'Driver-cancel credit to customer'], ['late_credit', 'Late food credit'], ['driver_food_pay', 'Rider pay per food or pharmacy order'], ['pharmacy_delivery', 'Pharmacy delivery fee']].map(([k, l]) => `<label class="field"><span>${l}</span><input type="number" min="0" name="f_${k}" value="${s.fees[k]}"${ro}></label>`).join('')}<label class="field"><span>Prescriptions accepted for (days)</span><input type="number" min="1" max="180" name="rx_valid_days" value="${s.rx_valid_days || 30}"${ro}></label><label class="field"><span>Serendi Pass per month</span><input type="number" min="0" name="pass_price" value="${s.pass_price}"${ro}></label></div></section>
 ${isAdmin() ? `<div><button class="btn" type="submit">Save settings</button></div>` : ''}</form>
+${isAdmin() ? `<section class="card" style="margin-top:16px"><h2 style="font-size:17px">AI prescription reading</h2><p class="muted">Sends a sample prescription to Claude to confirm the API key works.</p><button class="btn ghost sm" data-act="aitest">${icon('shield', 16)} Test AI reading</button>${S.aiMsg ? `<p style="margin:10px 0 0" class="${S.aiOk ? '' : 'err'}">${esc(S.aiMsg)}</p>` : ''}</section>` : ''}
 ${isAdmin() ? `<section class="card" style="margin-top:16px"><h2 style="font-size:17px">Reset the demo</h2><p class="muted">Puts all sample data back to the start. Everyone is signed out.</p>${S.resetAsk ? `<div class="row"><button class="btn bad sm" data-act="reset">Yes, reset everything</button><button class="btn ghost sm" data-act="noreset">Keep data</button></div>` : `<button class="btn ghost sm" data-act="askreset">${icon('refresh', 16)} Reset demo data</button>`}</section>` : ''}`;
 }
 const STC = { available: '#1d7a3e', on_job: '#ff8a1f', offline: '#8a86a6' };
@@ -199,7 +200,7 @@ function drawFleet() {
     L.circleMarker([d.lat, d.lng], { radius: 9, color: d.tired ? '#d92d20' : '#ffffff', weight: d.tired ? 3 : 2, fillColor: STC[d.status], fillOpacity: 1 }).bindTooltip(`<b>${esc(d.name)}</b><br>${esc(d.vehicle)} · ${esc(d.plate)}<br>${d.job ? esc(d.job.ref + ' · ' + d.job.status_label) : { available: 'Available', on_job: 'On a job', offline: 'Offline' }[d.status]}<br>Online today ${hrs(d.hours_today)}`, { direction: 'top' }).addTo(S.layer);
   }
   for (const r of f.requests) {
-    const icon = L.divIcon({ className: '', html: `<div class="pin"><b>${{ rides: 'R', delivery: 'P', food: 'F' }[r.service] || '!'}</b></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
+    const icon = L.divIcon({ className: '', html: `<div class="pin"><b>${{ rides: 'R', delivery: 'P', food: 'F', pharmacy: 'Rx' }[r.service] || '!'}</b></div>`, iconSize: [26, 26], iconAnchor: [13, 26] });
     L.marker([r.pickup.lat, r.pickup.lng], { icon }).bindTooltip(`<b>${esc(r.ref)}</b> ${esc(r.title)}<br>${esc(r.sub)}`, { direction: 'top' }).addTo(S.layer);
     const n = r.nearest[0]; const d = n && f.drivers.find(x => x.id === n.driver_id);
     if (d) L.polyline([[r.pickup.lat, r.pickup.lng], [d.lat, d.lng]], { color: '#4b3fd1', weight: 2, dashArray: '2 6' }).addTo(S.layer);
@@ -207,17 +208,27 @@ function drawFleet() {
 }
 let ft;
 function refreshFleet() { clearTimeout(ft); ft = setTimeout(async () => { if (S.sec !== 'fleet') return; try { S.fleet = await api('/admin/fleet'); } catch (e) { return; } const side = document.getElementById('fside'), tab = document.getElementById('ftable'); if (!side || !tab) return view(); side.innerHTML = fleetSide(); tab.innerHTML = fleetTable(); const h = document.querySelector('.ph h1'); if (h) { const free = S.fleet.drivers.filter(d => d.status === 'available').length, n = S.fleet.requests.length; h.textContent = `${free} drivers free, ${n} request${n === 1 ? '' : 's'} waiting`; } document.querySelectorAll('.kpis .kpi b').forEach((b, i) => { const k = ['available', 'on_job', 'offline'][i]; b.textContent = k ? S.fleet.drivers.filter(d => d.status === k).length : S.fleet.drivers.filter(d => d.tired && d.online).length; }); drawFleet(); }, 700); }
+const RXV = { valid: ['Valid', 'ok'], review: ['Needs review', 'warn'], rejected: ['Not accepted', 'bad'] };
+function rxs() {
+  const n = k => S.rxs.filter(x => x.verdict === k).length; const sel = S.rxs.find(x => x.id === S.rxSel);
+  return `<div class="ph"><div class="grow"><h1>Prescriptions</h1><p class="muted">Every upload with its automatic check. Rejected ones never reach a pharmacy.</p></div></div>
+<div class="kpis"><div class="kpi"><span>Valid</span><b>${n('valid')}</b></div><div class="kpi"><span>Needs pharmacist review</span><b>${n('review')}</b></div><div class="kpi${n('rejected') ? ' hi' : ''}"><span>Not accepted</span><b>${n('rejected')}</b></div><div class="kpi"><span>Read by</span><b style="font-size:18px">${S.cat && S.cat.ai_check ? 'AI + pharmacist' : 'Samples + pharmacist'}</b></div></div>
+<div class="split"><div class="card scroll" style="padding:0"><table><thead><tr><th>Time</th><th>Customer</th><th>Patient</th><th>Check</th><th>Reason</th><th>Pharmacies</th></tr></thead><tbody>${S.rxs.map(x => `<tr class="click${S.rxSel === x.id ? ' sel' : ''}" data-act="rxopen" data-id="${x.id}"><td class="muted">${SR.when(x.created_at)}</td><td>${esc(x.customer_name)}</td><td>${esc(x.patient || '')}</td><td><span class="pill ${RXV[x.verdict][1]}">${RXV[x.verdict][0]}</span></td><td style="max-width:280px">${esc(x.reason || '')}</td><td>${(x.requests || []).map(r => `${esc(r.pharmacy)} <span class="muted">(${esc(r.status)})</span>`).join('<br>') || '<span class="muted">–</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No prescriptions yet.</td></tr>'}</tbody></table></div>
+<aside class="card panel">${sel ? `<div class="row"><div class="grow"><span class="muted">Prescription #${sel.id} · ${esc(sel.source || '')}</span><h2>${esc(sel.patient || '')}</h2></div><span class="pill ${RXV[sel.verdict][1]}">${RXV[sel.verdict][0]}</span></div><img id="arx" alt="Prescription" style="width:100%;border-radius:12px;border:1px solid var(--line);margin:10px 0">${(sel.checks || []).map(c => `<div class="ev"><span class="pill ${c.state === 'pass' ? 'ok' : c.state === 'warn' ? 'warn' : 'bad'}" style="flex:none">${c.state === 'pass' ? 'Pass' : c.state === 'warn' ? 'Check' : 'Fail'}</span><span><b>${esc(c.label)}</b><br><span class="muted">${esc(c.detail)}</span></span></div>`).join('')}${((sel.reading || {}).medicines || []).length ? `<h3 style="font-size:15px;margin:12px 0 4px">Medicines read</h3><ul style="margin:0;padding-left:18px">${sel.reading.medicines.map(m => `<li>${esc(m.name)} ${esc(m.strength || '')}</li>`).join('')}</ul>` : ''}` : '<p class="muted">Select a prescription to see the image and every check.</p>'}</aside></div>`;
+}
 function view() {
   if (S.map) { S.mapView = { c: S.map.getCenter(), z: S.map.getZoom() }; S.map.remove(); S.map = null; S.layer = null; }
-  const body = { dash, fleet, orders, desk, partners, drivers: () => people('driver'), customers: () => people('customer'), support, settings }[S.sec]();
+  const body = { dash, fleet, rx: rxs, orders, desk, partners, drivers: () => people('driver'), customers: () => people('customer'), support, settings }[S.sec]();
   root.innerHTML = `<div class="shell"><nav class="side" aria-label="Sections"><div class="brand">${icon('bolt', 24)}<div><b>Serendi</b><span>Global Travel Zone · operations</span></div></div>${SEC.map(([k, l, i]) => `<button class="${S.sec === k ? 'on' : ''}" data-act="sec" data-a="${k}">${icon(i, 18)} ${l}${k === 'orders' && S.newOrders ? `<em>${S.newOrders}</em>` : ''}</button>`).join('')}<div class="who">${esc(S.me.name)} · ${esc(S.me.role)}<br><button style="padding:0;min-height:36px;color:#fff" data-act="out">${icon('logout', 16)} Sign out</button></div></nav><main>${body}</main></div>`;
   const m = document.getElementById('msgs'); if (m) m.scrollTop = m.scrollHeight;
   if (S.sec === 'fleet') initMap();
+  const ai = document.getElementById('arx'); if (ai && S.rxSel) SR.img('/rx/' + S.rxSel + '/file').then(b => { ai.src = b.url; }).catch(() => {});
 }
 async function enter(sec) {
   S.sec = sec;
   if (sec === 'dash') S.stats = await api('/admin/stats');
   if (sec === 'fleet') S.fleet = await api('/admin/fleet');
+  if (sec === 'rx') { S.rxs = await api('/admin/rx'); if (!S.cat) S.cat = await api('/catalog'); }
   if (sec === 'orders') { S.newOrders = 0; await loadOrders(); }
   if (sec === 'desk' && !S.cat) S.cat = await api('/catalog');
   if (sec === 'partners') S.partners = await api('/admin/partners');
@@ -239,6 +250,7 @@ root.addEventListener('click', async e => {
     if (a === 'sec') await enter(b.dataset.a);
     if (a === 'assign') { b.disabled = true; const o = await api(`/admin/orders/${b.dataset.id}/assign`, { driver_id: +b.dataset.d }); SR.toast(`${o.ref} assigned to ${o.driver_name}`); S.fleet = await api('/admin/fleet'); refreshFleet(); }
     if (a === 'locate') { if (S.map && b.dataset.lat !== 'null') { S.map.flyTo([+b.dataset.lat, +b.dataset.lng], 15, { duration: .6 }); document.getElementById('fmap').scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+    if (a === 'rxopen') { S.rxSel = +b.dataset.id; view(); }
     if (a === 'fitall') { if (S.map && S.fleet) { const pts = S.fleet.drivers.filter(d => d.lat != null).map(d => [d.lat, d.lng]).concat(S.fleet.requests.map(r => [r.pickup.lat, r.pickup.lng])); if (pts.length) S.map.fitBounds(pts, { padding: [30, 30] }); } }
     if (a === 'fsvc') { S.fsvc = b.dataset.a; await loadOrders(); view(); }
     if (a === 'open') { S.sel = await api('/orders/' + b.dataset.id); view(); }
@@ -248,6 +260,9 @@ root.addEventListener('click', async e => {
     if (a === 'dquote') { S.quote = await api('/quote', deskBody()); view(); }
     if (a === 'dbook') { b.disabled = true; const o = await api('/orders', deskBody()); S.quote = null; SR.toast(`Booked ${o.ref} for ${o.customer_name}`); S.sel = o; await enter('orders'); }
     if (a === 'thread') { S.thread = +b.dataset.id; S.msgs = await api('/support?customer_id=' + S.thread); view(); }
+    if (a === 'aitest') { b.disabled = true; S.aiMsg = 'Testing… this takes a few seconds.'; S.aiOk = true; view();
+      const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 800, 600); g.fillStyle = '#123'; g.font = '30px Georgia'; g.fillText('Lakeside Medical Centre', 40, 60); g.font = '20px Arial'; g.fillText('Dr. A. M. Senanayake  SLMC Reg. No. 23456', 40, 100); g.fillText('Name: Test Patient    Date: ' + new Date().toLocaleDateString('en-GB'), 40, 150); g.font = 'italic 28px Georgia'; g.fillText('Rx  Amlodipine 5 mg  1 tab daily x 30 days', 40, 240); g.fillText('     Metformin 500 mg  1 tab bd x 30 days', 40, 290);
+      const r = await api('/admin/ai-test', { data: c.toDataURL('image/jpeg', 0.9).split(',')[1] }); S.aiMsg = r.message; S.aiOk = r.ok; view(); }
     if (a === 'askreset') { S.resetAsk = true; view(); }
     if (a === 'noreset') { S.resetAsk = false; view(); }
     if (a === 'reset') { await api('/admin/reset', {}); }
@@ -269,7 +284,7 @@ root.addEventListener('submit', async e => {
   e.preventDefault();
   try {
     if (e.target.id === 'rf') { const v = document.getElementById('rm').value.trim(); if (!v) return; await api('/support', { customer_id: S.thread, body: v }); S.msgs = await api('/support?customer_id=' + S.thread); S.threads = await api('/admin/support'); view(); }
-    if (e.target.id === 'setf') { const f = new FormData(e.target); const c = {}, fe = {}; for (const [k, v] of f) { if (k.startsWith('c_')) c[k.slice(2)] = +v / 100; if (k.startsWith('f_')) fe[k.slice(2)] = +v; } S.settings = await api('/admin/settings', { commission: c, fees: fe, pass_price: +f.get('pass_price') }, 'PUT'); SR.toast('Settings saved'); view(); }
+    if (e.target.id === 'setf') { const f = new FormData(e.target); const c = {}, fe = {}; for (const [k, v] of f) { if (k.startsWith('c_')) c[k.slice(2)] = +v / 100; if (k.startsWith('f_')) fe[k.slice(2)] = +v; } S.settings = await api('/admin/settings', { commission: c, fees: fe, pass_price: +f.get('pass_price'), rx_valid_days: +f.get('rx_valid_days') }, 'PUT'); SR.toast('Settings saved'); view(); }
   } catch (er) { SR.toast(er.message); }
 });
 root.addEventListener('keydown', async e => { if (e.target.id === 'oq' && e.key === 'Enter') { S.q = e.target.value.trim(); await loadOrders(); view(); } });
@@ -285,6 +300,7 @@ async function boot() {
       if (S.sec === 'fleet') { refreshFleet(); return; }
       soon(async () => { if (S.sec === 'dash') S.stats = await api('/admin/stats'); if (S.sec === 'orders') await loadOrders(); if (['dash', 'orders'].includes(S.sec) || isNew) view(); }); },
     fleet: () => refreshFleet(),
+    rx: () => soon(async () => { if (S.sec === 'rx') { S.rxs = await api('/admin/rx'); view(); } }),
     assigned: () => {},
     support: m => { if (m.from_role === 'customer') SR.toast('New support message'); soon(async () => { if (S.sec === 'support') { S.threads = await api('/admin/support'); if (S.thread === m.customer_id) S.msgs = await api('/support?customer_id=' + S.thread); view(); } }); },
     drivers: () => { if (S.sec === 'fleet') return refreshFleet(); soon(async () => { if (S.sec === 'drivers') { S.drivers = await api('/admin/users?role=driver'); view(); } if (S.sec === 'dash') { S.stats = await api('/admin/stats'); view(); } }); },

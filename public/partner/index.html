@@ -35,6 +35,7 @@
 .it{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .it .nm{flex:1 1 180px}
 .it input{width:120px;min-height:42px}
+.switch.rx input:checked+i{background:var(--accent)}
 .add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;margin-top:14px}
 @media(max-width:520px){.add{grid-template-columns:1fr}}
 </style>
@@ -47,16 +48,17 @@
 <script>
 {
 const { icon, esc, api, dd } = SR;
-const S = { me: null, tab: 'orders', seg: 'new', orders: [], items: [], earn: null, fresh: new Set() };
+const S = { me: null, tab: 'orders', seg: 'new', orders: [], items: [], earn: null, fresh: new Set(), rxq: [], show: {}, forms: {}, rxNew: new Set(), declining: null };
 const root = document.getElementById('app');
 const money = n => SR.fmt(n);
-const NEWST = ['pending', 'placed', 'booked'];
+const NEWST = ['pending', 'placed', 'booked', 'paid'];
 const ENDED = ['completed', 'delivered', 'returned', 'cancelled', 'rejected'];
-const KIND = { hotel: ['Rooms', 'room'], restaurant: ['Menu', 'dish'], caterer: ['Packages', 'package'], rental: ['Vehicles', 'vehicle'] };
+const KIND = { hotel: ['Rooms', 'room'], restaurant: ['Menu', 'dish'], caterer: ['Packages', 'package'], rental: ['Vehicles', 'vehicle'], pharmacy: ['Products', 'product'] };
 
 function detail(o) {
   const d = o.details || {};
   if (o.service === 'food') return `<ul>${(d.items || []).map(i => `<li>${i.qty} × ${esc(i.name)}</li>`).join('')}</ul><div class="muted">Deliver to ${esc(d.address || '')}${o.driver_name ? ` · Rider: <b>${esc(o.driver_name)}</b> (${esc(o.driver_plate || '')})` : o.status === 'placed' ? '' : ' · Matching a rider'}</div>`;
+  if (o.service === 'pharmacy') return `<ul>${(d.items || []).map(i => `<li>${i.qty} × ${esc(i.name)}${i.rx_required ? ' <span class="pill warn">Prescription</span>' : ''}</li>`).join('')}</ul>${d.rx_id ? `<button class="btn ghost sm" data-act="view" data-id="${d.rx_id}">${icon('eye', 16)} ${S.show[d.rx_id] ? 'Hide' : 'View'} attached prescription</button>${S.show[d.rx_id] ? `<div style="margin:10px 0;text-align:center"><img data-rximg="${d.rx_id}" alt="Prescription" style="max-width:100%;max-height:520px;border-radius:12px;border:1px solid var(--line)"></div>` : ''}${d.rx_verdict ? `<p class="muted" style="margin:6px 0 0">Automatic check: <b>${esc({ valid: 'Valid', review: 'Needs your review', rejected: 'Not accepted' }[d.rx_verdict] || d.rx_verdict)}</b>. Confirm it yourself before packing.</p>` : ''}` : ''}<div class="muted">${d.rx ? `<b>Prescription order</b> for ${esc(d.patient || '')}. Pack with the prescription copy. The rider checks the original at the door.` : 'No prescription needed'} · Deliver to ${esc(d.address || '')}${o.driver_name ? ` · Rider: <b>${esc(o.driver_name)}</b>` : ''}</div>`;
   if (o.service === 'hotels') return `<div class="muted">${esc(d.room || '')} · ${dd(d.in)} to ${dd(d.out)} · ${d.nights || ''} night(s) · ${d.guests || 2} guests</div>`;
   if (o.service === 'catering') return `<div class="muted">${esc(d.occ)} · <b>${d.guests} guests</b> · ${esc(d.style)} · ${dd(d.date)} · ${esc(d.venue)}</div><div class="muted">Per plate ${money(d.per_plate || 0)} · Event total ${money(d.total || 0)} · Deposit paid ${money(o.amount)}</div>`;
   if (o.service === 'rentals') return `<div class="muted">${esc(d.vehicle || '')} · ${d.mode === 'self' ? 'Self-drive' : 'With driver'} · ${dd(d.from)} to ${dd(d.to)} · ${esc(d.loc || '')}</div>${d.mode === 'self' ? '<div class="muted">Licence, IDP and AA Ceylon permit uploaded. Check originals at handover.</div>' : ''}`;
@@ -67,7 +69,26 @@ function ticket(o) {
   const tone = ['cancelled', 'rejected'].includes(o.status) ? 'bad' : ENDED.includes(o.status) ? 'ok' : NEWST.includes(o.status) ? 'warn' : '';
   return `<article class="tk${S.fresh.has(o.id) ? ' new' : ''}"><div class="row"><div class="grow"><span class="muted">${esc(o.ref)} · ${SR.when(o.created_at)}</span><h3>${esc(o.customer_name)}</h3></div><span class="pill ${tone}">${esc(o.status_label)}</span></div>
 ${detail(o)}<div class="row" style="margin-top:8px"><span class="grow muted">${o.pay_method === 'cash' ? 'Customer pays cash to rider' : 'Paid in app'} · commission ${money(o.commission)}</span><span class="price">${money(o.amount)}</span></div>
-${acts.length ? `<div class="acts">${acts.map(a => `<button class="btn${a.to === 'rejected' ? ' bad' : ''}" data-act="step" data-id="${o.id}" data-to="${a.to}">${esc(a.label)}</button>`).join('')}</div>` : ''}</article>`;
+${acts.length ? `<div class="acts">${acts.map(a => `<button class="btn${a.to === 'rejected' ? ' bad' : ''}" data-act="step" data-id="${o.id}" data-to="${a.to}">${esc(o.service === 'pharmacy' && a.to === 'packing' && (o.details || {}).rx ? 'Prescription checked, start packing' : a.label)}</button>`).join('')}</div>` : ''}</article>`;
+}
+const VERD = { valid: ['Valid', 'ok'], review: ['Needs your review', 'warn'], rejected: ['Not accepted', 'bad'] };
+function draft(r) {
+  if (!S.forms[r.id]) { const q = r.quote && r.quote.items; S.forms[r.id] = { note: (r.quote && r.quote.note) || '', rows: q ? q.map(i => ({ ...i })) : ((r.reading && r.reading.medicines) || []).map(m => ({ name: [m.name, m.strength].filter(Boolean).join(' '), qty: parseInt(m.quantity) || '', price: '', available: true })) }; if (!S.forms[r.id].rows.length) S.forms[r.id].rows.push({ name: '', qty: '', price: '', available: true }); }
+  return S.forms[r.id];
+}
+function rxCard(r) {
+  const v = VERD[r.verdict] || VERD.review; const f = draft(r); const open = ['new', 'quoted'].includes(r.status); const meds = (r.reading && r.reading.medicines) || [];
+  const st = { new: ['New, waiting for your price', 'warn'], quoted: ['Price sent, waiting for the customer', ''], accepted: ['Customer chose your price', 'ok'], declined: ['You declined', 'bad'], closed: ['Customer chose another pharmacy', ''] }[r.status] || [r.status, ''];
+  return `<article class="tk${S.rxNew.has(r.id) ? ' new' : ''}"><div class="row"><div class="grow"><span class="muted">Request #${r.id} · ${SR.when(r.created_at)}</span><h3>${esc(r.patient || '')}</h3><span class="muted">Uploaded by ${esc(r.customer_name)}</span></div><span class="pill ${st[1]}">${st[0]}</span></div>
+<div class="card" style="margin-top:10px;padding:12px;background:var(--tint);border:0"><div class="row"><b class="grow">Automatic check</b><span class="pill ${v[1]}">${v[0]}</span></div><p class="muted" style="margin:4px 0 6px">${esc(r.reason || '')}</p>${(r.checks || []).filter(c => c.state !== 'pass').map(c => `<div class="muted">• ${esc(c.label)}: ${esc(c.detail)}</div>`).join('')}${meds.length ? `<div class="muted" style="margin-top:4px">Read: ${esc(r.reading.prescriber_name || '')}${r.reading.prescriber_reg_no ? ', SLMC ' + esc(r.reading.prescriber_reg_no) : ''}${r.reading.date ? ', ' + esc(r.reading.date) : ''}</div>` : ''}</div>
+<button class="btn ghost sm" style="margin-top:10px" data-act="view" data-id="${r.prescription_id}">${icon('eye', 16)} ${S.show[r.prescription_id] ? 'Hide' : 'View'} prescription</button>
+${S.show[r.prescription_id] ? `<div style="margin-top:10px;text-align:center"><img data-rximg="${r.prescription_id}" alt="Prescription" style="max-width:100%;max-height:520px;border-radius:12px;border:1px solid var(--line)"></div>` : ''}
+${open ? `<form data-qf="${r.id}" style="margin-top:12px"><b>Your price</b><div class="scroll"><table style="margin-top:6px"><thead><tr><th>Medicine</th><th class="num">Qty</th><th class="num">Unit price (Rs)</th><th>In stock</th></tr></thead><tbody>${f.rows.map((x, i) => `<tr><td><input data-f="name" data-i="${i}" value="${esc(x.name)}" aria-label="Medicine" style="min-width:170px"></td><td><input data-f="qty" data-i="${i}" type="number" min="0" value="${esc(x.qty)}" style="width:80px" aria-label="Quantity"></td><td><input data-f="price" data-i="${i}" type="number" min="0" step="0.5" value="${esc(x.price)}" style="width:110px" aria-label="Unit price"></td><td><input data-f="available" data-i="${i}" type="checkbox" style="width:22px;min-height:0"${x.available !== false ? ' checked' : ''} aria-label="In stock"></td></tr>`).join('')}</tbody></table></div>
+<button class="btn ghost sm" type="button" data-act="addrow" data-id="${r.id}" style="margin-top:6px">${icon('plus', 14)} Add line</button>
+<label class="field" style="margin-top:10px"><span>Note to the customer</span><input data-f="note" value="${esc(f.note)}" placeholder="e.g. Generic available for less"></label>
+<div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="grow price" style="font-size:18px">Total ${money(f.rows.filter(x => x.available !== false).reduce((a, x) => a + (Number(x.qty) || 0) * (Number(x.price) || 0), 0))}</span><button class="btn sm" type="submit">${icon('send', 16)} ${r.status === 'quoted' ? 'Update price' : 'Send price'}</button><button class="btn bad sm" type="button" data-act="askdecline" data-id="${r.id}">Decline</button></div>
+${S.declining === r.id ? `<div class="row" style="margin-top:8px"><input id="dr${r.id}" placeholder="Reason, e.g. Out of stock or prescription unclear"><button class="btn bad sm" type="button" data-act="decline" data-id="${r.id}">Confirm</button></div>` : ''}</form>` : ''}
+${r.status === 'accepted' ? `<button class="btn ok sm" style="margin-top:10px" data-act="tab" data-a="orders">See the order</button>` : ''}</article>`;
 }
 function view() {
   const p = S.me.partner; const kind = KIND[p.type];
@@ -78,10 +99,14 @@ function view() {
     body = `<div class="seg" role="tablist">${[['new', 'New'], ['active', 'In progress'], ['done', 'Done']].map(([k, l]) => `<button class="${S.seg === k ? 'on' : ''}" data-act="seg" data-a="${k}" role="tab" aria-selected="${S.seg === k}">${l} (${groups[k].length})</button>`).join('')}</div>
 ${list.length ? list.map(ticket).join('') : `<div class="empty">${S.seg === 'new' ? 'No new orders right now. Place one from the customer app and it appears here instantly.' : 'Nothing here yet.'}</div>`}`;
   }
+  if (S.tab === 'rx') {
+    const n = S.rxq.filter(r => r.status === 'new').length;
+    body = `<div class="row" style="margin-bottom:12px"><p class="muted grow" style="margin:0">Customers chose your pharmacy for these prescriptions. Check each one yourself before sending a price.</p>${'Notification' in window && Notification.permission !== 'granted' ? `<button class="btn ghost sm" data-act="alerts">${icon('bell', 16)} Turn on alerts</button>` : ''}</div>${S.rxq.length ? S.rxq.map(rxCard).join('') : '<div class="empty">No prescriptions yet. When a customer picks your pharmacy, it appears here with an alert.</div>'}`;
+  }
   if (S.tab === 'catalog') {
-    body = `<div class="card"><h2 style="font-size:18px;margin-bottom:4px">${kind[0]}</h2><p class="muted" style="margin:0 0 6px">Changes reach the customer app straight away.</p>
-${S.items.map(i => `<div class="it"><div class="nm"><b>${esc(i.name)}</b>${i.meta && i.meta.k ? `<div class="muted">${esc(i.meta.k)}</div>` : ''}</div><label class="muted" for="p${i.id}">Rs</label><input id="p${i.id}" type="number" min="1" step="50" value="${i.price}"><button class="btn sm ghost" data-act="price" data-id="${i.id}">Save</button><label class="switch" title="Available"><input type="checkbox" data-act="avail" data-id="${i.id}"${i.available ? ' checked' : ''} aria-label="${esc(i.name)} available"><i></i></label></div>`).join('')}
-<form class="add" id="addf"><input id="an" placeholder="New ${kind[1]} name" required><input id="ap" type="number" min="1" placeholder="Price (Rs)" required><button class="btn sm" type="submit">${icon('plus', 16)} Add</button></form></div>`;
+    body = `<div class="card"><h2 style="font-size:18px;margin-bottom:4px">${kind[0]}</h2><p class="muted" style="margin:0 0 6px">Changes reach the customer app straight away.${p.type === 'pharmacy' ? ' Switch on <b>Needs prescription</b> for every medicine that must not be sold without one. Customers then have to attach a prescription that lists it.' : ''}</p>
+${S.items.map(i => `<div class="it"><div class="nm"><b>${esc(i.name)}</b>${i.meta && i.meta.k ? `<div class="muted">${esc(i.meta.k)}</div>` : ''}</div><label class="muted" for="p${i.id}">Rs</label><input id="p${i.id}" type="number" min="1" step="50" value="${i.price}"><button class="btn sm ghost" data-act="price" data-id="${i.id}">Save</button>${p.type === 'pharmacy' ? `<label class="row" style="gap:6px;font-size:13px" title="Needs prescription"><span class="switch rx"><input type="checkbox" data-act="rxreq" data-id="${i.id}"${i.meta && i.meta.rx_required ? ' checked' : ''} aria-label="${esc(i.name)} needs a prescription"><i></i></span>Needs prescription</label>` : ''}<label class="row" style="gap:6px;font-size:13px"><span class="switch"><input type="checkbox" data-act="avail" data-id="${i.id}"${i.available ? ' checked' : ''} aria-label="${esc(i.name)} in stock"><i></i></span>In stock</label></div>`).join('')}
+<form class="add" id="addf"><input id="an" placeholder="New ${kind[1]} name" required><input id="ap" type="number" min="1" placeholder="Price (Rs)" required>${p.type === 'pharmacy' ? '<label class="row" style="gap:6px;font-size:13px;grid-column:1/-1"><input type="checkbox" id="arx" style="width:20px;min-height:0"> Needs prescription</label>' : ''}<button class="btn sm" type="submit">${icon('plus', 16)} Add</button></form></div>`;
   }
   if (S.tab === 'earnings') {
     const e = S.earn;
@@ -91,8 +116,9 @@ ${S.items.map(i => `<div class="it"><div class="nm"><b>${esc(i.name)}</b>${i.met
   root.innerHTML = `<header class="top"><div class="row"><div class="grow"><small>${esc(p.type)} partner · Serendi</small><h1>${esc(p.name)}</h1></div>
 ${p.type === 'restaurant' ? `<label class="openbox"><span>${p.open ? 'Open' : 'Closed'}</span><span class="switch"><input type="checkbox" data-act="open"${p.open ? ' checked' : ''} aria-label="Accepting orders"><i></i></span></label>` : ''}
 <button class="ib" data-act="out" aria-label="Sign out">${icon('logout', 20)}</button></div>
-<nav class="nav">${[['orders', 'Orders' + (groups.new.length ? ` (${groups.new.length})` : '')], ['catalog', kind[0]], ['earnings', 'Earnings']].map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-a="${k}">${l}</button>`).join('')}</nav></header>
+<nav class="nav">${(p.type === 'pharmacy' ? [['rx', 'Prescriptions' + (S.rxq.filter(r => r.status === 'new').length ? ` (${S.rxq.filter(r => r.status === 'new').length})` : '')]] : []).concat([['orders', 'Orders' + (groups.new.length ? ` (${groups.new.length})` : '')], ['catalog', kind[0]], ['earnings', 'Earnings']]).map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-a="${k}">${l}</button>`).join('')}</nav></header>
 <main class="wrap">${body}</main>`;
+  root.querySelectorAll('[data-rximg]').forEach(async im => { try { im.src = (await SR.img('/rx/' + im.dataset.rximg + '/file')).url; } catch (e) { im.alt = 'Could not load'; } });
 }
 async function load() { S.orders = await api('/partner/orders'); }
 root.addEventListener('click', async e => {
@@ -100,29 +126,42 @@ root.addEventListener('click', async e => {
   const a = b.dataset.act;
   try {
     if (a === 'tab') { S.tab = b.dataset.a; if (S.tab === 'catalog') S.items = await api('/partner/items'); if (S.tab === 'earnings') S.earn = await api('/partner/earnings'); view(); }
+    if (a === 'view') { S.show[b.dataset.id] = !S.show[b.dataset.id]; view(); }
+    if (a === 'addrow') { S.forms[b.dataset.id].rows.push({ name: '', qty: '', price: '', available: true }); view(); }
+    if (a === 'askdecline') { S.declining = +b.dataset.id; view(); }
+    if (a === 'decline') { await api('/partner/rx/' + b.dataset.id + '/decline', { reason: document.getElementById('dr' + b.dataset.id).value }); S.declining = null; S.rxNew.delete(+b.dataset.id); S.rxq = await api('/partner/rx'); view(); SR.toast('Declined. The customer has been told.'); }
+    if (a === 'alerts') { try { await Notification.requestPermission(); } catch (e) {} view(); }
     if (a === 'seg') { S.seg = b.dataset.a; view(); }
     if (a === 'step') { b.disabled = true; const o = await api(`/orders/${b.dataset.id}/status`, { to: b.dataset.to }); S.fresh.delete(o.id); upsert(o); if (!NEWST.includes(o.status) && S.seg === 'new' && !S.orders.some(x => NEWST.includes(x.status))) S.seg = 'active'; view(); SR.toast(`${o.ref}: ${o.status_label}`); }
     if (a === 'price') { const v = document.getElementById('p' + b.dataset.id).value; await api('/partner/items/' + b.dataset.id, { price: +v }, 'PATCH'); S.items = await api('/partner/items'); SR.toast('Price updated'); view(); }
     if (a === 'out') SR.logout();
   } catch (er) { SR.toast(er.message); b.disabled = false; }
 });
+root.addEventListener('input', e => { const el = e.target; const fm = el.closest('[data-qf]'); if (!fm || !el.dataset.f) return; const f = S.forms[fm.dataset.qf]; if (el.dataset.f === 'note') { f.note = el.value; return; } const row = f.rows[+el.dataset.i]; row[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; const tot = fm.querySelector('.price'); if (tot) tot.textContent = 'Total ' + money(f.rows.filter(x => x.available !== false).reduce((a, x) => a + (Number(x.qty) || 0) * (Number(x.price) || 0), 0)); });
 root.addEventListener('change', async e => {
-  const el = e.target; try {
+  const el = e.target; if (el.closest('[data-qf]') && el.dataset.f === 'available') { const f = S.forms[el.closest('[data-qf]').dataset.qf]; f.rows[+el.dataset.i].available = el.checked; return; } try {
+    if (el.dataset.act === 'rxreq') { await api('/partner/items/' + el.dataset.id, { rx_required: el.checked }, 'PATCH'); S.items = await api('/partner/items'); SR.toast(el.checked ? 'Now needs a prescription' : 'No prescription needed'); view(); }
     if (el.dataset.act === 'avail') { await api('/partner/items/' + el.dataset.id, { available: el.checked }, 'PATCH'); S.items = await api('/partner/items'); SR.toast(el.checked ? 'Available again' : 'Marked unavailable'); view(); }
     if (el.dataset.act === 'open') { await api('/partner/open', { open: el.checked }); S.me.partner.open = el.checked; SR.toast(el.checked ? 'You are open for orders' : 'Closed. Customers see you as closed.'); view(); }
   } catch (er) { SR.toast(er.message); }
 });
 root.addEventListener('submit', async e => {
+  if (e.target.dataset.qf) { e.preventDefault(); const id = e.target.dataset.qf; const f = S.forms[id]; try { await api('/partner/rx/' + id + '/quote', { items: f.rows.map(x => ({ name: x.name, qty: Number(x.qty) || 0, price: Number(x.price) || 0, available: x.available !== false })), note: f.note }); S.rxNew.delete(+id); S.rxq = await api('/partner/rx'); view(); SR.toast('Price sent to the customer'); } catch (er) { SR.toast(er.message); } return; }
   if (e.target.id !== 'addf') return; e.preventDefault();
-  try { await api('/partner/items', { name: document.getElementById('an').value, price: +document.getElementById('ap').value }); S.items = await api('/partner/items'); SR.toast('Added'); view(); } catch (er) { SR.toast(er.message); }
+  try { await api('/partner/items', { name: document.getElementById('an').value, price: +document.getElementById('ap').value, rx_required: !!(document.getElementById('arx') && document.getElementById('arx').checked) }); S.items = await api('/partner/items'); SR.toast('Added'); view(); } catch (er) { SR.toast(er.message); }
 });
 function upsert(o) { const i = S.orders.findIndex(x => x.id === o.id); if (i >= 0) S.orders[i] = o; else S.orders.unshift(o); }
 async function boot() {
   SR.init('partner');
   try { S.me = await api('/me'); } catch (e) { S.me = null; }
   if (!S.me || S.me.role !== 'partner') { await SR.login(root, { app: 'partner', roles: ['partner'], title: 'Partner sign-in', sub: 'Hotels, restaurants, caterers and rental firms manage Serendi orders here.' }); S.me = await api('/me'); }
-  await load(); view();
+  await load(); if (S.me.partner.type === 'pharmacy') { S.tab = 'rx'; S.rxq = await api('/partner/rx'); } view();
+  const beep = () => { try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(); const g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(c.destination); o.start(); setTimeout(() => { o.stop(); c.close(); }, 250); } catch (e) {} };
   SR.connect({
+    rx: async d => { const before = new Set(S.rxq.map(r => r.id)); S.rxq = await api('/partner/rx'); const fresh = S.rxq.filter(r => !before.has(r.id)); fresh.forEach(r => S.rxNew.add(r.id));
+      if (d && d.new) { SR.toast(`New prescription from ${d.customer} for ${d.patient}`); beep(); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification('Serendi: new prescription', { body: `${d.customer} for ${d.patient}` }); } catch (e) {} }
+      if (d && d.closed) SR.toast('A customer chose another pharmacy for one request');
+      view(); },
     order: o => { const isNew = !S.orders.some(x => x.id === o.id); upsert(o); if (isNew && NEWST.includes(o.status)) { S.fresh.add(o.id); S.seg = 'new'; SR.toast(`New order ${o.ref} from ${o.customer_name}`); try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} } if (S.tab === 'orders') view(); else view(); },
     reset: () => SR.logout()
   });

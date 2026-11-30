@@ -6,6 +6,8 @@ const { Server } = require('socket.io');
 const db = require('./db');
 const C = require('./catalog');
 const seed = require('./seed');
+const RX = require('./rx');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const SECRET = process.env.JWT_SECRET || 'serendi-demo-secret-change-me';
@@ -14,7 +16,7 @@ const DEMO_OTP = process.env.DEMO_OTP || '123456';
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '9mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 app.use('/vendor/leaflet', express.static(path.join(path.dirname(require.resolve('leaflet/package.json')), 'dist'), { maxAge: '7d' }));
 
@@ -35,7 +37,7 @@ async function hoursToday(id) { const r = await db.one(`SELECT h FROM (${HOURS_S
 async function loadSettings() {
   const rows = await db.q('SELECT key, value FROM settings');
   SETTINGS = { ...C.DEFAULT_SETTINGS };
-  for (const r of rows) SETTINGS[r.key] = r.value;
+  for (const r of rows) SETTINGS[r.key] = (r.value && typeof r.value === 'object' && !Array.isArray(r.value)) ? { ...(C.DEFAULT_SETTINGS[r.key] || {}), ...r.value } : r.value;
 }
 
 function auth(...roles) {
@@ -69,7 +71,7 @@ async function getOrder(id) {
   const ev = await db.q('SELECT status, note, actor, created_at FROM order_events WHERE order_id=$1 ORDER BY id', [id]);
   return shape(o, ev);
 }
-const inPool = o => !o.driver_id && ((o.service === 'rides' && o.status === 'requested') || (o.service === 'delivery' && o.status === 'placed') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status)));
+const inPool = o => !o.driver_id && ((o.service === 'rides' && o.status === 'requested') || (o.service === 'delivery' && o.status === 'placed') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status)) || (o.service === 'pharmacy' && ['paid', 'packing', 'ready'].includes(o.status)));
 function emitOrder(o, poolChanged) {
   io.to('user:' + o.customer_id).emit('order', o);
   if (o.partner_id) io.to('partner:' + o.partner_id).emit('order', o);
@@ -140,6 +142,49 @@ async function quote(service, b, user, strict) {
     const amt = lines.reduce((s, l) => s + l[1], 0);
     return { lines, title: `Parcel to ${clean(b.to, 40)}`, sub: `${sz[0]} · ${sp[0]}`, commission: r2(amt * com.delivery), driver_pay: r2(amt * (1 - com.delivery)), details: { from: clean(b.from, 80), to: clean(b.to, 80), size: sz[0], speed: sp[0], cod: !!b.cod, cod_amount: b.cod ? Math.max(0, parseInt(b.cod_amount) || 0) : 0, pickup: C.geocode(b.from), drop: C.geocode(b.to) } };
   }
+  if (service === 'pharmacy') {
+    const del = user && user.pass ? 0 : (fees.pharmacy_delivery ?? 150);
+    if (b.request_id) {
+      const rq = await db.one(`SELECT r.*, p.name AS pname, p.area, p.commission AS pcom, x.customer_id, x.patient, x.id AS rx_id, x.verdict FROM rx_requests r JOIN partners p ON p.id=r.partner_id JOIN prescriptions x ON x.id=r.prescription_id WHERE r.id=$1`, [b.request_id]);
+      if (!rq || !user || rq.customer_id !== user.id) fail(404, 'Quote not found');
+      if (rq.status !== 'quoted') fail(400, rq.status === 'accepted' ? 'You already accepted this quote' : 'This quote is no longer open');
+      if (rq.verdict === 'rejected') fail(400, 'This prescription was not accepted');
+      const items = (rq.quote.items || []).filter(i => i.available !== false && num(i.qty) > 0);
+      if (!items.length) fail(400, 'The pharmacy has none of these medicines in stock');
+      const lines = items.map(i => [`${i.qty} × ${i.name}`, num(i.price) * num(i.qty)]); const sub = lines.reduce((a, l) => a + l[1], 0);
+      lines.push(['Delivery', del]);
+      const addr = clean(b.address || 'Colombo 03, Galle Road', 80);
+      return { partner_id: rq.partner_id, lines, title: rq.pname, sub: `Prescription for ${rq.patient || 'customer'} · ${items.length} item${items.length > 1 ? 's' : ''}`, commission: r2(sub * num(rq.pcom ?? com.pharmacy ?? 0.08)), driver_pay: fees.driver_food_pay, details: { rx: true, rx_id: rq.rx_id, request_id: rq.id, patient: rq.patient, items: items.map(i => ({ name: i.name, qty: num(i.qty), price: num(i.price) })), address: addr, pickup: C.geocode(rq.area), drop: C.geocode(addr) } };
+    }
+    const p = await db.one("SELECT * FROM partners WHERE id=$1 AND type='pharmacy'", [b.partner_id]);
+    if (!p || !p.active) fail(400, 'This pharmacy is not available');
+    const want = (b.items || []).filter(x => parseInt(x.qty) > 0); if (!want.length) fail(400, 'Your basket is empty');
+    const prods = await db.q("SELECT * FROM items WHERE partner_id=$1 AND kind='product'", [p.id]);
+    const lines = []; let sub = 0; const picked = [];
+    for (const w of want) { const m = prods.find(x => x.id === Number(w.item_id)); if (!m || !m.available) fail(400, 'An item in your basket is out of stock'); const qn = Math.min(20, parseInt(w.qty)); lines.push([`${qn} × ${m.name}`, num(m.price) * qn]); sub += num(m.price) * qn; picked.push({ name: m.name, qty: qn, price: num(m.price), rx_required: !!(m.meta && m.meta.rx_required) }); }
+    lines.push(['Delivery', del]);
+    const addr = clean(b.address || 'Colombo 03, Galle Road', 80);
+    // Medicines the pharmacy marked as prescription-only need an attached prescription that lists them.
+    const needs = picked.filter(x => x.rx_required).map(x => x.name);
+    let rxInfo = null, problem = null;
+    if (needs.length) {
+      const x = b.prescription_id ? await db.one('SELECT id, patient, verdict, reading, created_at FROM prescriptions WHERE id=$1 AND customer_id=$2', [b.prescription_id, user ? user.id : 0]) : null;
+      if (!x) problem = `Attach a prescription for: ${needs.join(', ')}`;
+      else if (x.verdict === 'rejected') problem = 'That prescription was not accepted. Attach a different one.';
+      else {
+        const r = x.reading || {}; const valid = SETTINGS.rx_valid_days || 30;
+        const age = r.date ? Math.floor((Date.now() - Date.parse(r.date)) / 864e5) : Math.floor((Date.now() - new Date(x.created_at)) / 864e5);
+        const meds = (r.medicines || []).map(m => String(m.name || '').toLowerCase());
+        const key = n => String(n).toLowerCase().split(/[\s,]+/)[0];
+        const missing = meds.length ? needs.filter(n => !meds.some(m => m.includes(key(n)) || key(n).includes(m.split(' ')[0]))) : [];
+        if (age > valid) problem = `That prescription is ${age} days old. Prescriptions are accepted for ${valid} days.`;
+        else if (missing.length) problem = `${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not on the attached prescription.`;
+        rxInfo = { rx_id: x.id, patient: x.patient, verdict: x.verdict, read: meds.length > 0 };
+      }
+      if (problem && strict) fail(400, problem);
+    }
+    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), needs_rx: needs, rx_problem: problem, commission: r2(sub * num(p.commission ?? com.pharmacy ?? 0.08)), driver_pay: fees.driver_food_pay, details: { rx: !!(needs.length && rxInfo), rx_id: rxInfo && rxInfo.rx_id, patient: rxInfo && rxInfo.patient, rx_verdict: rxInfo && rxInfo.verdict, rx_items: needs, items: picked, address: addr, pickup: C.geocode(p.area), drop: C.geocode(addr) } };
+  }
   fail(400, 'Unknown service');
 }
 const total = qt => qt.lines.reduce((s, l) => s + l[1], 0);
@@ -188,11 +233,11 @@ app.get('/api/catalog', wrap(async (req, res) => {
   const items = await db.q('SELECT i.id,i.partner_id,i.kind,i.name,i.price,i.meta,i.available FROM items i JOIN partners p ON p.id=i.partner_id WHERE p.active ORDER BY i.sort, i.id');
   const by = {}; for (const i of items) (by[i.partner_id] = by[i.partner_id] || []).push({ ...i, price: num(i.price) });
   const P = t => partners.filter(p => p.type === t).map(p => ({ ...p, rating: num(p.rating), items: by[p.id] || [] }));
-  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
+  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS }, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
 }));
 
 // ---------- orders ----------
-app.post('/api/quote', auth('customer', 'agent', 'admin'), wrap(async (req, res) => { const qt = await quote(req.body.service, req.body, req.user); res.json({ lines: qt.lines, total: total(qt), label: qt.label || 'Total', title: qt.title, sub: qt.sub }); }));
+app.post('/api/quote', auth('customer', 'agent', 'admin'), wrap(async (req, res) => { const qt = await quote(req.body.service, req.body, req.user); res.json({ lines: qt.lines, total: total(qt), label: qt.label || 'Total', title: qt.title, sub: qt.sub, needs_rx: qt.needs_rx || [], rx_problem: qt.rx_problem || null }); }));
 app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res) => {
   let customer = req.user;
   if (req.user.role !== 'customer') {
@@ -203,7 +248,7 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
   }
   const service = req.body.service; const qt = await quote(service, req.body, customer, true); const amt = total(qt);
   const pay = ['card', 'qr', 'wallet', 'cash'].includes(req.body.pay) ? req.body.pay : 'card';
-  if (pay === 'cash' && !['food', 'rides', 'delivery'].includes(service)) fail(400, 'Cash is only for food, rides and parcels');
+  if (pay === 'cash' && !['food', 'rides', 'delivery', 'pharmacy'].includes(service)) fail(400, 'Cash is only for food, rides, parcels and pharmacy');
   const id = await db.tx(async t => {
     const fresh = await t.one('SELECT wallet FROM users WHERE id=$1 FOR UPDATE', [customer.id]);
     if (pay === 'wallet' && num(fresh.wallet) < amt) fail(400, 'Not enough wallet balance. Top up or pay by card.');
@@ -212,6 +257,12 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [service, customer.id, qt.partner_id || null, req.user.role !== 'customer' ? req.user.id : null, status, qt.title, qt.sub, amt, qt.commission || 0, qt.driver_pay || 0, pay, pay !== 'cash', { ...qt.details, lines: qt.lines }]);
     await t.q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + o.id), o.id]);
     if (pay === 'wallet') await walletMove(t, customer.id, -amt, 'payment', qt.title, o.id);
+    if (service === 'pharmacy' && qt.details.request_id) {
+      const rq = await t.one("UPDATE rx_requests SET status='accepted', order_id=$1, updated_at=now() WHERE id=$2 AND status='quoted' RETURNING prescription_id", [o.id, qt.details.request_id]);
+      if (!rq) fail(409, 'This quote is no longer open');
+      const others = await t.q("UPDATE rx_requests SET status='closed', updated_at=now() WHERE prescription_id=$1 AND id<>$2 AND status IN ('new','quoted') RETURNING partner_id", [rq.prescription_id, qt.details.request_id]);
+      for (const x of others) io.to('partner:' + x.partner_id).emit('rx', { closed: true });
+    }
     await t.q('UPDATE users SET points = points + $1 WHERE id=$2', [Math.floor(amt / 100), customer.id]);
     await event(t, o.id, status, req.user.role !== 'customer' ? 'Booked by ' + req.user.name : 'Placed in the app', req.user.role);
     return o.id;
@@ -232,7 +283,7 @@ async function doStatus(id, to, u) {
     if (!tr[2].includes(role)) fail(403, 'Your account cannot do this step');
     if (role === 'partner' && o.partner_id !== u.partner_id) fail(403, 'Not your order');
     if (role === 'driver' && o.driver_id !== u.id) fail(403, 'Accept the job first');
-    if (o.service === 'food' && to === 'picked_up' && !o.driver_id) fail(400, 'No rider assigned yet');
+    if (C.SHOP.includes(o.service) && to === 'picked_up' && !o.driver_id) fail(400, 'No rider assigned yet');
     await t.q('UPDATE orders SET status=$1, updated_at=now() WHERE id=$2', [to, id]);
     let note = null;
     if (to === 'rejected' && o.paid && o.pay_method !== 'cash') { await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id); note = 'Declined. Full refund sent to the wallet.'; }
@@ -240,6 +291,7 @@ async function doStatus(id, to, u) {
       const mins = (Date.now() - new Date(o.created_at).getTime()) / 60000;
       if (mins > 45) { const lc = (SETTINGS.fees || {}).late_credit || 150; await walletMove(t, o.customer_id, lc, 'credit', 'Late delivery credit', id); note = `Arrived after 45 minutes. Rs ${lc} credit added.`; }
     }
+    if (o.service === 'pharmacy' && to === 'delivered' && (o.details || {}).rx) note = 'Rider checked the original prescription before handing over.';
     await event(t, id, to, note, u.name);
   });
   const o = await getOrder(id); emitOrder(o, true); io.to('admin').emit('fleet'); return o;
@@ -257,6 +309,105 @@ app.post('/api/orders/:id/cancel', auth('customer'), wrap(async (req, res) => {
     await event(t, id, 'cancelled', o.paid && o.pay_method !== 'cash' ? 'Cancelled by customer. Refund sent to the wallet.' : 'Cancelled by customer', 'customer');
   });
   const o = await getOrder(id); emitOrder(o, true); res.json(o);
+}));
+
+// ---------- pharmacy: prescriptions, quotes, family, reminders ----------
+const rxOut = x => ({ id: x.id, patient: x.patient, family_id: x.family_id, mime: x.mime, verdict: x.verdict, reason: x.reason, checks: x.checks, reading: x.reading, source: x.source, created_at: x.created_at });
+async function rxDetail(id) {
+  const x = await db.one('SELECT id, customer_id, family_id, patient, mime, verdict, reason, checks, reading, source, created_at FROM prescriptions WHERE id=$1', [id]); if (!x) return null;
+  const reqs = await db.q('SELECT r.*, p.name AS pname, p.area, p.rating, p.meta FROM rx_requests r JOIN partners p ON p.id=r.partner_id WHERE r.prescription_id=$1 ORDER BY r.id', [id]);
+  return { ...rxOut(x), customer_id: x.customer_id, requests: reqs.map(r => ({ id: r.id, partner_id: r.partner_id, pharmacy: r.pname, area: r.area, rating: num(r.rating), licence: r.meta && r.meta.licence, status: r.status, quote: r.quote, note: r.note, order_id: r.order_id, updated_at: r.updated_at })) };
+}
+app.get('/api/family', auth('customer'), wrap(async (req, res) => res.json(await db.q('SELECT * FROM family WHERE customer_id=$1 ORDER BY id', [req.user.id]))));
+app.post('/api/family', auth('customer'), wrap(async (req, res) => {
+  const name = clean(req.body.name, 60); if (!name) fail(400, 'Enter a name');
+  res.json(await db.one('INSERT INTO family(customer_id,name,relation,address) VALUES($1,$2,$3,$4) RETURNING *', [req.user.id, name, clean(req.body.relation, 30) || 'Family', clean(req.body.address, 80) || 'Colombo 03, Galle Road']));
+}));
+app.get('/api/reminders', auth('customer'), wrap(async (req, res) => res.json(await db.q("SELECT r.*, (r.due_on - (now() AT TIME ZONE 'Asia/Colombo')::date) AS days_left FROM reminders r WHERE customer_id=$1 AND NOT done ORDER BY due_on", [req.user.id]))));
+app.post('/api/reminders', auth('customer'), wrap(async (req, res) => {
+  const d = Math.min(120, Math.max(1, parseInt(req.body.days) || 30));
+  res.json(await db.one("INSERT INTO reminders(customer_id,title,due_on,prescription_id) VALUES($1,$2,(now() + make_interval(days => $3))::date,$4) RETURNING *", [req.user.id, clean(req.body.title, 80) || 'Medicine refill', d, parseInt(req.body.prescription_id) || null]));
+}));
+app.post('/api/reminders/:id/done', auth('customer'), wrap(async (req, res) => { await db.q('UPDATE reminders SET done=true WHERE id=$1 AND customer_id=$2', [req.params.id, req.user.id]); res.json({ ok: true }); }));
+app.post('/api/rx', auth('customer'), wrap(async (req, res) => {
+  const mime = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(req.body.mime) ? req.body.mime : null; if (!mime) fail(400, 'Upload a photo (JPG or PNG) or a PDF');
+  const buf = Buffer.from(String(req.body.data || ''), 'base64'); if (buf.length < 2000) fail(400, 'The file is empty or too small to read'); if (buf.length > 6e6) fail(400, 'The file is too large. Keep it under 6 MB.');
+  let fam = null; if (req.body.family_id) fam = await db.one('SELECT * FROM family WHERE id=$1 AND customer_id=$2', [req.body.family_id, req.user.id]);
+  const patient = fam ? fam.name : req.user.name;
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const prev = await db.q("SELECT x.id, EXISTS(SELECT 1 FROM rx_requests r JOIN orders o ON o.id=r.order_id WHERE r.prescription_id=x.id AND o.status NOT IN ('cancelled','rejected')) AS used FROM prescriptions x WHERE x.hash=$1", [hash]);
+  const today = new Date().toISOString().slice(0, 10);
+  let reading = null, source = 'ai';
+  try { reading = await RX.aiRead(buf, mime); } catch (e) { console.error('AI reading', e.message); source = 'ai-failed'; }
+  if (!reading && req.body.sample) { reading = RX.sampleReading(String(req.body.sample), patient, today); source = 'demo sample'; }
+  let ev;
+  if (reading) ev = RX.evaluate(reading, { today, patient, validDays: SETTINGS.rx_valid_days || 30, dispensed: prev.some(p => p.used), seenBefore: prev.length > 0 });
+  else { reading = {}; ev = { verdict: 'review', reason: source === 'ai-failed' ? 'Automatic reading failed this time. A pharmacist will check the prescription.' : 'Automatic reading is switched off on this server (no AI key). A pharmacist will check the prescription.', checks: [{ key: 'ai', label: 'Automatic reading', state: 'warn', detail: 'Not available. The pharmacist reads it.' }] }; source = source === 'ai-failed' ? 'ai-failed' : 'none'; }
+  const x = await db.one('INSERT INTO prescriptions(customer_id,family_id,patient,mime,file,hash,verdict,reason,checks,reading,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id', [req.user.id, fam ? fam.id : null, patient, mime, buf, hash, ev.verdict, ev.reason, JSON.stringify(ev.checks), reading, source]);
+  io.to('admin').emit('rx'); res.json(await rxDetail(x.id));
+}));
+app.get('/api/rx/mine', auth('customer'), wrap(async (req, res) => {
+  const xs = await db.q('SELECT id, customer_id, family_id, patient, mime, verdict, reason, checks, reading, source, created_at FROM prescriptions WHERE customer_id=$1 ORDER BY id DESC LIMIT 30', [req.user.id]);
+  res.json(xs.map(rxOut));
+}));
+async function rxAllowed(u, id) {
+  if (['admin', 'agent'].includes(u.role)) return true;
+  if (u.role === 'customer') return !!(await db.one('SELECT 1 FROM prescriptions WHERE id=$1 AND customer_id=$2', [id, u.id]));
+  if (u.role === 'partner') return !!(await db.one("SELECT 1 FROM rx_requests WHERE prescription_id=$1 AND partner_id=$2 UNION SELECT 1 FROM orders WHERE partner_id=$2 AND (details->>'rx_id')::int=$1", [id, u.partner_id]));
+  if (u.role === 'driver') return !!(await db.one("SELECT 1 FROM orders WHERE driver_id=$1 AND service='pharmacy' AND (details->>'rx_id')::int=$2", [u.id, id]));
+  return false;
+}
+app.get('/api/rx/:id', auth('customer', 'admin', 'agent', 'partner'), wrap(async (req, res) => {
+  const id = parseInt(req.params.id); if (!(await rxAllowed(req.user, id))) fail(403, 'Not your prescription');
+  const d = await rxDetail(id); if (req.user.role === 'partner') d.requests = d.requests.filter(r => r.partner_id === req.user.partner_id); res.json(d);
+}));
+app.get('/api/rx/:id/file', auth(), wrap(async (req, res) => {
+  const id = parseInt(req.params.id); if (!(await rxAllowed(req.user, id))) fail(403, 'Not allowed');
+  const x = await db.one('SELECT mime, file FROM prescriptions WHERE id=$1', [id]); if (!x) fail(404, 'Not found');
+  res.set('Content-Type', x.mime).set('Cache-Control', 'private, no-store').send(x.file);
+}));
+app.post('/api/rx/:id/send', auth('customer'), wrap(async (req, res) => {
+  const id = parseInt(req.params.id);
+  const x = await db.one('SELECT * FROM prescriptions WHERE id=$1 AND customer_id=$2', [id, req.user.id]); if (!x) fail(404, 'Prescription not found');
+  if (x.verdict === 'rejected') fail(400, 'This prescription was not accepted, so it cannot be sent to pharmacies');
+  const ids = [...new Set((req.body.partner_ids || []).map(Number))].slice(0, 5); if (!ids.length) fail(400, 'Choose at least one pharmacy');
+  const ph = await db.q("SELECT id, name FROM partners WHERE type='pharmacy' AND active AND id = ANY($1)", [ids]); if (!ph.length) fail(400, 'Choose at least one pharmacy');
+  for (const p of ph) {
+    const open = await db.one("SELECT id FROM rx_requests WHERE prescription_id=$1 AND partner_id=$2 AND status IN ('new','quoted')", [id, p.id]); if (open) continue;
+    await db.q('INSERT INTO rx_requests(prescription_id,partner_id,note) VALUES($1,$2,$3)', [id, p.id, clean(req.body.note, 200) || null]);
+    io.to('partner:' + p.id).emit('rx', { new: true, patient: x.patient, customer: req.user.name, verdict: x.verdict });
+  }
+  io.to('admin').emit('rx'); res.json(await rxDetail(id));
+}));
+app.get('/api/partner/rx', auth('partner'), wrap(async (req, res) => {
+  const rows = await db.q(`SELECT r.*, x.patient, x.verdict, x.reason, x.checks, x.reading, x.source, x.mime, x.created_at AS uploaded_at, u.name AS customer_name
+    FROM rx_requests r JOIN prescriptions x ON x.id=r.prescription_id JOIN users u ON u.id=x.customer_id WHERE r.partner_id=$1 ORDER BY r.id DESC LIMIT 60`, [req.user.partner_id]);
+  res.json(rows);
+}));
+app.post('/api/partner/rx/:id/quote', auth('partner'), wrap(async (req, res) => {
+  const r = await db.one('SELECT r.*, x.customer_id FROM rx_requests r JOIN prescriptions x ON x.id=r.prescription_id WHERE r.id=$1 AND r.partner_id=$2', [req.params.id, req.user.partner_id]); if (!r) fail(404, 'Request not found');
+  if (!['new', 'quoted'].includes(r.status)) fail(400, 'This request is closed');
+  const items = (req.body.items || []).map(i => ({ name: clean(i.name, 80), qty: Math.max(0, Math.min(500, parseInt(i.qty) || 0)), price: Math.max(0, num(i.price)), available: i.available !== false })).filter(i => i.name);
+  if (!items.some(i => i.available && i.qty > 0 && i.price > 0)) fail(400, 'Add at least one available medicine with a quantity and price');
+  const total = items.filter(i => i.available).reduce((a, i) => a + i.qty * i.price, 0);
+  await db.q("UPDATE rx_requests SET status='quoted', quote=$1, updated_at=now() WHERE id=$2", [{ items, total, note: clean(req.body.note, 200), pharmacist: req.user.name }, r.id]);
+  io.to('user:' + r.customer_id).emit('rx', { id: r.prescription_id, quote: true }); io.to('admin').emit('rx'); res.json({ ok: true });
+}));
+app.post('/api/partner/rx/:id/decline', auth('partner'), wrap(async (req, res) => {
+  const r = await db.one('SELECT r.*, x.customer_id FROM rx_requests r JOIN prescriptions x ON x.id=r.prescription_id WHERE r.id=$1 AND r.partner_id=$2', [req.params.id, req.user.partner_id]); if (!r) fail(404, 'Request not found');
+  if (!['new', 'quoted'].includes(r.status)) fail(400, 'This request is closed');
+  await db.q("UPDATE rx_requests SET status='declined', quote=$1, updated_at=now() WHERE id=$2", [{ reason: clean(req.body.reason, 200) || 'Declined by the pharmacist' }, r.id]);
+  io.to('user:' + r.customer_id).emit('rx', { id: r.prescription_id }); io.to('admin').emit('rx'); res.json({ ok: true });
+}));
+app.post('/api/admin/ai-test', auth('admin'), wrap(async (req, res) => {
+  if (!RX.aiOn()) return res.json({ ok: false, message: 'No ANTHROPIC_API_KEY is set on the server.' });
+  try { const r = await RX.aiRead(Buffer.from(req.body.data || '', 'base64'), 'image/jpeg'); res.json({ ok: true, message: r && r.is_prescription ? `Working. Read ${((r.medicines || []).length)} medicines from the test prescription.` : 'Connected, but the test image was not read as a prescription.' }); }
+  catch (e) { res.json({ ok: false, message: 'The AI key did not work: ' + e.message }); }
+}));
+app.get('/api/admin/rx', auth('admin', 'agent'), wrap(async (req, res) => {
+  res.json(await db.q(`SELECT x.id, x.patient, x.verdict, x.reason, x.checks, x.reading, x.source, x.mime, x.created_at, u.name AS customer_name, u.phone AS customer_phone,
+    (SELECT json_agg(json_build_object('pharmacy', p.name, 'status', r.status, 'order_id', r.order_id) ORDER BY r.id) FROM rx_requests r JOIN partners p ON p.id=r.partner_id WHERE r.prescription_id=x.id) AS requests
+    FROM prescriptions x JOIN users u ON u.id=x.customer_id ORDER BY x.id DESC LIMIT 100`));
 }));
 
 // ---------- wallet & support ----------
@@ -282,16 +433,17 @@ app.get('/api/partner/orders', auth('partner'), wrap(async (req, res) => { res.j
 app.get('/api/partner/items', auth('partner'), wrap(async (req, res) => { res.json((await db.q('SELECT * FROM items WHERE partner_id=$1 ORDER BY sort, id', [req.user.partner_id])).map(i => ({ ...i, price: num(i.price) }))); }));
 app.post('/api/partner/items', auth('partner'), wrap(async (req, res) => {
   const p = await db.one('SELECT type FROM partners WHERE id=$1', [req.user.partner_id]);
-  const kind = { hotel: 'room', restaurant: 'menu', caterer: 'package', rental: 'vehicle' }[p.type];
+  const kind = { hotel: 'room', restaurant: 'menu', caterer: 'package', rental: 'vehicle', pharmacy: 'product' }[p.type];
   const name = clean(req.body.name, 80); const price = Math.max(0, num(req.body.price)); if (!name || !price) fail(400, 'Enter a name and a price');
-  const it = await db.one('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,999,$5) RETURNING *', [req.user.partner_id, kind, name, price, kind === 'vehicle' ? { k: clean(req.body.note, 60) || 'Vehicle' } : {}]);
+  const it = await db.one('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,999,$5) RETURNING *', [req.user.partner_id, kind, name, price, kind === 'vehicle' ? { k: clean(req.body.note, 60) || 'Vehicle' } : kind === 'product' ? { rx_required: !!req.body.rx_required } : {}]);
   res.json({ ...it, price: num(it.price) });
 }));
 app.patch('/api/partner/items/:id', auth('partner'), wrap(async (req, res) => {
   const it = await db.one('SELECT * FROM items WHERE id=$1 AND partner_id=$2', [req.params.id, req.user.partner_id]); if (!it) fail(404, 'Item not found');
   const price = req.body.price !== undefined ? Math.max(1, num(req.body.price)) : num(it.price);
   const available = req.body.available !== undefined ? !!req.body.available : it.available;
-  const u = await db.one('UPDATE items SET price=$1, available=$2 WHERE id=$3 RETURNING *', [price, available, it.id]);
+  const meta = { ...(it.meta || {}) }; if (req.body.rx_required !== undefined && it.kind === 'product') meta.rx_required = !!req.body.rx_required;
+  const u = await db.one('UPDATE items SET price=$1, available=$2, meta=$3 WHERE id=$4 RETURNING *', [price, available, meta, it.id]);
   io.emit('catalog'); res.json({ ...u, price: num(u.price) });
 }));
 app.post('/api/partner/open', auth('partner'), wrap(async (req, res) => { await db.q('UPDATE partners SET open=$1 WHERE id=$2', [!!req.body.open, req.user.partner_id]); io.emit('catalog'); res.json({ ok: true }); }));
@@ -300,7 +452,7 @@ app.get('/api/partner/earnings', auth('partner'), wrap(async (req, res) => {
     COALESCE(SUM(CASE WHEN created_at > now() - interval '1 day' THEN amount END),0) AS today
     FROM orders WHERE partner_id=$1 AND status NOT IN ('cancelled','rejected')`, [req.user.partner_id]);
   const p = await db.one('SELECT type, commission FROM partners WHERE id=$1', [req.user.partner_id]);
-  const svc = { hotel: 'hotels', restaurant: 'food', caterer: 'catering', rental: 'rentals' }[p.type];
+  const svc = { hotel: 'hotels', restaurant: 'food', caterer: 'catering', rental: 'rentals', pharmacy: 'pharmacy' }[p.type];
   res.json({ orders: r.orders, gross: num(r.gross), commission: num(r.commission), net: num(r.gross) - num(r.commission), today: num(r.today), rate: num(p.commission ?? SETTINGS.commission[svc]), payout: 'Every 48 hours to your bank account' });
 }));
 
@@ -325,7 +477,7 @@ app.post('/api/driver/location', auth('driver'), wrap(async (req, res) => {
   pingFleet(); res.json({ ok: true });
 }));
 app.get('/api/driver/jobs', auth('driver'), wrap(async (req, res) => {
-  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready'))) ORDER BY o.priority DESC, o.id`);
+  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready')) OR (o.service='pharmacy' AND o.status IN ('paid','packing','ready'))) ORDER BY o.priority DESC, o.id`);
   const mine = await db.q(ORDER_SQL + " WHERE o.driver_id=$1 AND o.status NOT IN ('completed','delivered','cancelled','rejected') ORDER BY o.id", [req.user.id]);
   res.json({ pool: pool.map(o => shape(o)), mine: mine.map(o => shape(o)) });
 }));
@@ -333,7 +485,7 @@ app.post('/api/driver/jobs/:id/accept', auth('driver'), wrap(async (req, res) =>
   const id = parseInt(req.params.id);
   await db.tx(async t => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'Another driver took this job');
-    const next = o.service === 'food' ? o.status : 'accepted';
+    const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
     await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, updated_at=now() WHERE id=$3', [req.user.id, next, id]);
     await event(t, id, next, `${req.user.name} accepted${req.user.plate ? ' · ' + req.user.plate : ''}`, req.user.name);
   });
@@ -343,7 +495,7 @@ app.post('/api/driver/jobs/:id/release', auth('driver'), wrap(async (req, res) =
   const id = parseInt(req.params.id); const credit = (SETTINGS.fees || {}).cancel_credit || 200;
   await db.tx(async t => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 AND driver_id=$2 FOR UPDATE', [id, req.user.id]); if (!o) fail(404, 'Job not found');
-    if (!['accepted', 'preparing', 'ready', 'arrived'].includes(o.status) || (o.service === 'food' && o.status === 'picked_up')) fail(400, 'You can no longer cancel this job');
+    if (!['accepted', 'preparing', 'ready', 'arrived', 'paid', 'packing'].includes(o.status)) fail(400, 'You can no longer cancel this job');
     const back = o.service === 'rides' ? 'requested' : o.service === 'delivery' ? 'placed' : o.status;
     await t.q('UPDATE orders SET driver_id=NULL, status=$1, priority=true, updated_at=now() WHERE id=$2', [back, id]);
     await walletMove(t, o.customer_id, credit, 'credit', 'Driver cancelled: Serendi Promise credit', id);
@@ -419,7 +571,7 @@ async function fleetData() {
   const max = SETTINGS.max_hours || 10;
   const D = drivers.map(d => { const job = jobs.find(j => j.driver_id === d.id); const st = !d.online ? 'offline' : job ? 'on_job' : 'available';
     return { ...d, hours_today: +Number(d.hours_today).toFixed(2), earned_today: num(d.earned_today), status: st, tired: Number(d.hours_today) >= max, job: job ? { id: job.id, ref: job.ref, service: job.service, status: job.status, status_label: C.STATUS_LABEL[job.status], title: job.title, pickup: job.details.pickup, drop: job.details.drop } : null }; });
-  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready'))) ORDER BY o.priority DESC, o.id`);
+  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready')) OR (o.service='pharmacy' AND o.status IN ('paid','packing','ready'))) ORDER BY o.priority DESC, o.id`);
   const free = D.filter(d => d.status === 'available' && d.lat != null);
   const requests = pool.map(o => { const p = (o.details || {}).pickup || C.geocode(o.sub);
     const near = free.map(d => { const k = C.km(p, d); return { driver_id: d.id, name: d.name, vehicle: d.vehicle, plate: d.plate, km: +k.toFixed(1), eta: Math.round(k / 22 * 60) + 2, fits: vehicleFits(o, d.vehicle), tired: d.tired }; })
@@ -438,7 +590,7 @@ app.post('/api/admin/orders/:id/assign', staff, wrap(async (req, res) => {
     const d = await t.one("SELECT * FROM users WHERE id=$1 AND role='driver' AND active", [driverId]); if (!d) fail(404, 'Driver not found');
     if (!d.online) fail(400, `${d.name} is offline`);
     const busy = await t.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} LIMIT 1`, [d.id]); if (busy) fail(400, `${d.name} is already on a job`);
-    const next = o.service === 'food' ? o.status : 'accepted';
+    const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
     await t.q('UPDATE orders SET driver_id=$1, status=$2, priority=false, updated_at=now() WHERE id=$3', [d.id, next, id]);
     const dist = C.km((o.details || {}).pickup, d);
     await event(t, id, next, `Assigned by ${req.user.name} to ${d.name}${d.plate ? ' · ' + d.plate : ''}${dist != null ? `, ${dist.toFixed(1)} km away` : ''}`, req.user.name);
@@ -453,6 +605,7 @@ app.put('/api/admin/settings', auth('admin'), wrap(async (req, res) => {
   const b = req.body || {};
   if (b.commission) { const c = {}; for (const k of Object.keys(C.FLOWS)) c[k] = Math.min(0.5, Math.max(0, num(b.commission[k] ?? SETTINGS.commission[k]))); await db.q("INSERT INTO settings(key,value) VALUES('commission',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(c)]); }
   if (b.fees) { const f = { ...SETTINGS.fees }; for (const k of Object.keys(f)) if (b.fees[k] !== undefined) f[k] = Math.max(0, num(b.fees[k])); await db.q("INSERT INTO settings(key,value) VALUES('fees',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(f)]); }
+  if (b.rx_valid_days !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('rx_valid_days',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.min(180, Math.max(1, parseInt(b.rx_valid_days) || 30)))]);
   if (b.pass_price !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('pass_price',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.max(0, num(b.pass_price)))]);
   await loadSettings(); io.emit('catalog'); res.json(SETTINGS);
 }));
@@ -487,14 +640,14 @@ async function simTick() {
       if (!o) { lat += (Math.random() - 0.5) * 0.0012; lng += (Math.random() - 0.5) * 0.0012; }
       else {
         const det = o.details || {};
-        const toPickup = (['rides', 'delivery'].includes(o.service) && o.status === 'accepted') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status));
-        const toDrop = (o.service === 'rides' && o.status === 'on_trip') || (['delivery', 'food'].includes(o.service) && o.status === 'picked_up');
+        const toPickup = (['rides', 'delivery'].includes(o.service) && o.status === 'accepted') || (o.service === 'food' && ['accepted', 'preparing', 'ready'].includes(o.status)) || (o.service === 'pharmacy' && ['paid', 'packing', 'ready'].includes(o.status));
+        const toDrop = (o.service === 'rides' && o.status === 'on_trip') || (['delivery', 'food', 'pharmacy'].includes(o.service) && o.status === 'picked_up');
         const target = toPickup ? det.pickup : toDrop ? det.drop : null;
         if (target) {
           const dl = target.lat - lat, dg = target.lng - lng, m = Math.hypot(dl, dg);
           if (C.km({ lat, lng }, target) > 0.15) { const f = Math.min(1, Math.max(0.006, m / 20) / m); lat += dl * f; lng += dg * f; }
           else {
-            const next = toPickup ? { rides: 'arrived', delivery: 'picked_up', food: o.status === 'ready' ? 'picked_up' : null }[o.service] : { rides: 'completed', delivery: 'delivered', food: 'delivered' }[o.service];
+            const next = toPickup ? { rides: 'arrived', delivery: 'picked_up', food: o.status === 'ready' ? 'picked_up' : null, pharmacy: o.status === 'ready' ? 'picked_up' : null }[o.service] : { rides: 'completed', delivery: 'delivered', food: 'delivered', pharmacy: 'delivered' }[o.service];
             if (next) { try { await doStatus(o.id, next, d); } catch (e) {} }
           }
         } else if (o.service === 'rides' && o.status === 'arrived') { try { await doStatus(o.id, 'on_trip', d); } catch (e) {} }

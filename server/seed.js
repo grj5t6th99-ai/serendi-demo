@@ -1,6 +1,8 @@
 // Demo data: sample Sri Lankan businesses, drivers and customers. All names and prices are fictional samples.
 const { q, one } = require('./db');
 const { DEFAULT_SETTINGS, AIR, AP, DEST, RIDES } = require('./catalog');
+const RX = require('./rx');
+const crypto = require('crypto');
 
 const HOTELS = [
   ['Lagoon Breeze Villa', 'Negombo', 'sea', 18500, 4.6, '20 min from the airport', ['Pool', 'Free airport drop', 'Breakfast']],
@@ -31,6 +33,12 @@ const RENTALS = [
   ['Tuk Tuk Adventures', 'Colombo', 'Colombo 3', 4.7, [['Bajaj tuk-tuk', 4500, '3 seats · self-drive only', true]]]
 ];
 
+const PHARMACIES = [
+  ['City Care Pharmacy', 'Colombo', 'Colombo 03', 4.8, 'PH/WP/2024/0142', 'Open 24 hours', 1],
+  ['Lanka Health Pharmacy', 'Colombo', 'Wellawatte', 4.6, 'PH/WP/2023/0877', '8 am to 10 pm', 0.96],
+  ['Kandy Family Pharmacy', 'Kandy', 'Kandy', 4.7, 'PH/CP/2022/0310', '8 am to 9 pm', 0.93]
+];
+const PRODUCTS = [['Amlodipine 5 mg, 30 tablets', 360, true], ['Metformin 500 mg, 60 tablets', 480, true], ['Atorvastatin 20 mg, 30 tablets', 1050, true], ['Losartan 50 mg, 30 tablets', 690, true], ['Amoxicillin 500 mg, 15 capsules', 540, true], ['Salbutamol inhaler 100 mcg', 1250, true], ['Paracetamol 500 mg, 24 tablets', 120], ['Oral rehydration salts, 5 sachets', 250], ['Vitamin C 1000 mg, 20 tablets', 1450], ['Insect repellent lotion, 100 ml', 950], ['Antiseptic cream, 30 g', 480], ['Digital thermometer', 1850], ['Sunscreen SPF 50, 50 ml', 2400], ['Adult diapers, 10 pack', 2900]];
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const pick = a => a[Math.floor(rnd() * a.length)];
@@ -68,6 +76,11 @@ async function run() {
     await addPartnerUser(pr.id, n + ' counter');
   }
 
+  for (const [n, city, area, r, lic, hours, m] of PHARMACIES) {
+    const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', ['pharmacy', n, city, area, r, { licence: 'NMRA ' + lic, hours, pharmacist: 'Registered pharmacist on duty' }]);
+    for (const [pn2, pp, rxq] of PRODUCTS) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'product', pn2, Math.round(pp * m / 10) * 10, s++, { rx_required: !!rxq }]);
+    await addPartnerUser(pr.id, n + ' pharmacist');
+  }
   const nimal = await one("INSERT INTO users(phone,name,role,wallet,points,pass) VALUES('+94770000001','Nimal Perera','customer',18500,2340,false) RETURNING id");
   const sarah = await one("INSERT INTO users(phone,name,role,wallet,points) VALUES('+447700900123','Sarah Collins','customer',0,0) RETURNING id");
   const extra = [];
@@ -96,15 +109,17 @@ async function run() {
   };
   const menus = await q("SELECT i.*, p.name AS pname FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.kind='menu'");
   const rooms = await q("SELECT i.*, p.name AS pname, p.city FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.kind='room'");
+  const prods = await q("SELECT i.*, p.name AS pname FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.kind='product' AND NOT COALESCE((i.meta->>'rx_required')::boolean, false)");
   for (let d = 14; d >= 1; d--) {
     const n = 3 + Math.floor(rnd() * 5);
     for (let k = 0; k < n; k++) {
-      const c = pick(customers); const svc = pick(['food', 'food', 'food', 'rides', 'rides', 'rides', 'delivery', 'hotels', 'flights', 'rentals']);
+      const c = pick(customers); const svc = pick(['food', 'food', 'food', 'rides', 'rides', 'rides', 'delivery', 'hotels', 'flights', 'rentals', 'pharmacy', 'pharmacy']);
       if (svc === 'food') { const m = pick(menus); const amt = Number(m.price) * 2 + 210; await mk({ service: 'food', customer: c, partner: m.partner_id, driver: pick(drivers), status: 'delivered', title: m.pname, sub: '2 × ' + m.name, amount: amt, commission: Math.round((amt - 210) * settings.commission.food), driver_pay: settings.fees.driver_food_pay }, d); }
       if (svc === 'rides') { const r = pick(RIDES); await mk({ service: 'rides', customer: c, driver: pick(drivers), status: 'completed', title: r.n + ' ride', sub: 'Colombo 03 → ' + pick(['Nugegoda', 'Rajagiriya', 'Mount Lavinia', 'Fort Railway Station', 'BIA Airport']), amount: r.p, commission: Math.round(r.p * settings.commission.rides), driver_pay: Math.round(r.p * (1 - settings.commission.rides)), pay: pick(['card', 'cash', 'wallet']) }, d); }
       if (svc === 'delivery') { const amt = pick([570, 700, 1000, 1400]); await mk({ service: 'delivery', customer: c, driver: pick(drivers), status: 'delivered', title: 'Parcel to ' + pick(['Kandy', 'Galle', 'Kurunegala', 'Negombo']), sub: 'Small, up to 5 kg · Same day', amount: amt, commission: Math.round(amt * 0.15), driver_pay: Math.round(amt * 0.85) }, d); }
       if (svc === 'hotels') { const r = pick(rooms); const amt = Number(r.price) * 2; await mk({ service: 'hotels', customer: c, partner: r.partner_id, status: 'completed', title: r.pname + ', ' + r.city, sub: r.name + ' · 2 nights', amount: amt, commission: Math.round(amt * settings.commission.hotels) }, d); }
       if (svc === 'flights') { const a = pick(AIR); const to = pick(Object.keys(DEST)); const amt = Math.round(DEST[to].p * a.m) + settings.fees.flight_service; await mk({ service: 'flights', customer: c, status: 'completed', title: `CMB → ${to}, ${a.n}`, sub: '1 traveller', amount: amt, commission: settings.fees.flight_service }, d); }
+      if (svc === 'pharmacy') { const pr = pick(prods); const amt = Number(pr.price) * 2 + 150; await mk({ service: 'pharmacy', customer: c, partner: pr.partner_id, driver: pick(drivers), status: 'delivered', title: pr.pname, sub: '2 × ' + pr.name, amount: amt, commission: Math.round((amt - 150) * 0.08), driver_pay: settings.fees.driver_food_pay }, d); }
       if (svc === 'rentals') { await mk({ service: 'rentals', customer: c, partner: partnerIds.rental[0], status: 'returned', title: 'Toyota Axio with driver', sub: '3 days · BIA', amount: (11000 + 4500) * 3, commission: Math.round((11000 + 4500) * 3 * 0.15) }, d); }
     }
   }
@@ -113,6 +128,14 @@ async function run() {
   await mk({ service: 'hotels', customer: nimal.id, partner: hill.partner_id, status: 'confirmed', title: 'Hill Mist Bungalow, Ella', sub: 'Standard double · 13 to 15 Dec · 2 nights', amount: 44000, commission: 6600, details: { in: '2026-12-13', out: '2026-12-15', room: 'Standard double' } }, 0);
   await mk({ service: 'rentals', customer: nimal.id, partner: partnerIds.rental[0], status: 'confirmed', title: 'Toyota Axio with driver', sub: '13 to 15 Dec · Kandy pickup', amount: 46500, commission: 6975, details: { mode: 'driver', from: '2026-12-13', to: '2026-12-15' } }, 0);
   await q("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES($1,20000,'topup','LankaQR top-up'),($1,-1500,'payment','Kottu Lab order')", [nimal.id]);
+  const mum = await one("INSERT INTO family(customer_id,name,relation,address) VALUES($1,'Kusum Perera','Mother','Kandy, Peradeniya Road') RETURNING id", [nimal.id]);
+  await q("INSERT INTO family(customer_id,name,relation,address) VALUES($1,'Nimal Perera','Me','Colombo 03, Galle Road')", [nimal.id]);
+  const today = new Date().toISOString().slice(0, 10); const rxDate = new Date(Date.now() - 25 * 864e5).toISOString().slice(0, 10);
+  const svg = Buffer.from(RX.svgPrescription('Kusum Perera', rxDate));
+  const reading = { is_prescription: true, legible: true, prescriber_name: 'Dr. A. M. Senanayake', prescriber_reg_no: '23456', clinic: 'Lakeside Medical Centre', date: rxDate, patient_name: 'Kusum Perera', patient_age: null, signature_or_stamp: true, signs_of_alteration: false, medicines: [{ name: 'Losartan', strength: '50 mg', dose: '1 tablet daily', duration: '30 days', quantity: '30' }, { name: 'Atorvastatin', strength: '10 mg', dose: '1 tablet at night', duration: '30 days', quantity: '30' }] };
+  const ev = RX.evaluate(reading, { today, patient: 'Kusum Perera', validDays: 30 });
+  const rx = await one('INSERT INTO prescriptions(customer_id,family_id,patient,mime,file,hash,verdict,reason,checks,reading,source,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() - interval \'24 days\') RETURNING id', [nimal.id, mum.id, 'Kusum Perera', 'image/svg+xml', svg, crypto.createHash('sha256').update(svg).digest('hex'), ev.verdict, ev.reason, JSON.stringify(ev.checks), reading, 'demo history']);
+  await q("INSERT INTO reminders(customer_id,title,due_on,prescription_id) VALUES($1,'Amma''s blood pressure tablets (Losartan, Atorvastatin)', (now() + interval '3 days')::date, $2)", [nimal.id, rx.id]);
   await q("INSERT INTO support(customer_id,from_role,author,body,created_at) VALUES($1,'customer','Nimal Perera','Can I change my Ella check-in to 2pm?', now() - interval '2 days'),($1,'admin','Serendi support','Done. The bungalow has noted a 2pm check-in for you.', now() - interval '2 days' + interval '2 minutes')", [nimal.id]);
 }
 

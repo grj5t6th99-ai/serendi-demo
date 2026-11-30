@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS partners (
   id SERIAL PRIMARY KEY,
-  type TEXT NOT NULL CHECK (type IN ('hotel','restaurant','caterer','rental')),
+  type TEXT NOT NULL CHECK (type IN ('hotel','restaurant','caterer','rental','pharmacy')),
   name TEXT NOT NULL,
   city TEXT,
   area TEXT,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS items (
   id SERIAL PRIMARY KEY,
   partner_id INTEGER NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('room','menu','package','vehicle')),
+  kind TEXT NOT NULL CHECK (kind IN ('room','menu','package','vehicle','product')),
   name TEXT NOT NULL,
   price NUMERIC(12,2) NOT NULL,
   meta JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -111,3 +111,55 @@ CREATE TABLE IF NOT EXISTS driver_shifts (
   ended_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS shifts_driver ON driver_shifts(driver_id);
+
+-- Pharmacy (added later: widen the checks on databases created before it existed)
+ALTER TABLE partners DROP CONSTRAINT IF EXISTS partners_type_check;
+ALTER TABLE partners ADD CONSTRAINT partners_type_check CHECK (type IN ('hotel','restaurant','caterer','rental','pharmacy'));
+ALTER TABLE items DROP CONSTRAINT IF EXISTS items_kind_check;
+ALTER TABLE items ADD CONSTRAINT items_kind_check CHECK (kind IN ('room','menu','package','vehicle','product'));
+
+CREATE TABLE IF NOT EXISTS family (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  relation TEXT,
+  address TEXT
+);
+
+CREATE TABLE IF NOT EXISTS prescriptions (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  family_id INTEGER REFERENCES family(id) ON DELETE SET NULL,
+  patient TEXT,
+  mime TEXT NOT NULL,
+  file BYTEA NOT NULL,
+  hash TEXT NOT NULL,
+  verdict TEXT NOT NULL DEFAULT 'review',
+  reason TEXT,
+  checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+  reading JSONB NOT NULL DEFAULT '{}'::jsonb,
+  source TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rx_hash ON prescriptions(hash);
+
+CREATE TABLE IF NOT EXISTS rx_requests (
+  id SERIAL PRIMARY KEY,
+  prescription_id INTEGER NOT NULL REFERENCES prescriptions(id) ON DELETE CASCADE,
+  partner_id INTEGER NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'new',
+  quote JSONB,
+  note TEXT,
+  order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS reminders (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  due_on DATE NOT NULL,
+  prescription_id INTEGER REFERENCES prescriptions(id) ON DELETE SET NULL,
+  done BOOLEAN NOT NULL DEFAULT FALSE
+);

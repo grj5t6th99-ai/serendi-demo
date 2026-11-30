@@ -1,12 +1,12 @@
 # Serendi by Global Travel Zone: live demo
 
-One back end, one database and four apps for the Serendi super app: flights, hotels, food, rides, catering, vehicle rentals and parcel delivery in Sri Lanka. Orders placed in the customer app reach the partner, driver and admin apps in real time.
+One back end, one database and four apps for the Serendi super app: flights, hotels, food, rides, catering, vehicle rentals, parcel delivery and pharmacy in Sri Lanka. Orders placed in the customer app reach the partner, driver and admin apps in real time.
 
 | App | URL | Who uses it |
 | --- | --- | --- |
 | Demo guide | `/` | Demo script and every demo login |
 | Customer app | `/customer/` | Travellers and locals. English, Sinhala, Tamil. LKR or USD |
-| Partner app | `/partner/` | Hotels, restaurants, caterers, rental firms |
+| Partner app | `/partner/` | Hotels, restaurants, caterers, rental firms, pharmacies |
 | Driver app | `/driver/` | Taxi drivers and delivery riders. English, Sinhala, Tamil |
 | Admin console | `/admin/` | Operations team and travel desk agents |
 
@@ -14,12 +14,13 @@ Sign-in code for every number in the demo: **123456**. Each sign-in screen also 
 
 ## What works
 
-- **All 7 services book for real**: prices come from the server, payments by card, LankaQR, wallet or cash (simulated), points earned on every order.
+- **All 8 services book for real**: prices come from the server, payments by card, LankaQR, wallet or cash (simulated), points earned on every order.
 - **Live order flow**: food goes restaurant → rider → customer; rides go driver → customer; hotel, catering and rental bookings wait for the partner to confirm; flights wait for the travel desk to issue the e-ticket.
 - **Serendi Promise built in**: locked ride fares; a Rs 200 credit and priority rematch when a driver cancels; a credit when food takes over 45 minutes; an all-in price before ordering; support chat answered from the admin console.
 - **Rentals follow Sri Lankan rules**: self-drive needs a licence, an International Driving Permit and an AA Ceylon permit uploaded before payment.
 - **Partner tools**: accept or decline orders, move them through each step, change prices, mark items sold out, open or close the restaurant, see earnings and commission.
 - **Driver tools**: go online, see and accept jobs, move each job to done, cancel (which triggers the Promise), see earnings.
+- **Pharmacy with prescription checking**: the customer uploads a prescription photo or PDF for themselves or a family member. It is read automatically and checked eight ways (is it a prescription, readable, doctor and SLMC number, dated within 30 days, patient name, signature or stamp, no controlled medicines such as tramadol or diazepam, no signs of editing, not already dispensed) and marked Valid, Needs pharmacist review, or Not accepted. Rejected prescriptions cannot be sent. The customer picks up to 5 licensed pharmacies; each gets an instant alert, views the prescription with the check results, and sends a price or declines. The customer compares prices and pays for one; the rider checks the original prescription at the door. Each pharmacy marks which of its products need a prescription (a switch per product). Customers can put any product in the basket; if it holds a prescription-only medicine, checkout asks them to attach a prescription (an earlier one or a new upload) and checks that every marked medicine is on it. Everything else orders straight away, and the pharmacist confirms the prescription before packing. Refill reminders appear on the home screen. The automatic check is a first screen only: a registered pharmacist always makes the final decision.
 - **Fleet Control Room** (Admin → Fleet map): every driver on a live map, coloured by status; waiting ride, parcel and food requests as red pins; the three nearest free drivers for each request with distance, arrival time and vehicle match, and one-tap Assign; hours online today, trips and earnings per driver; a rest warning after 10 hours online. Nine simulated demo drivers move around Colombo and complete the jobs you assign them.
 - **Driver location and hours**: the driver app sends its position every few seconds (phone GPS, or a demo position in Colombo), tracks online hours per day, warns after 10 hours, and alerts the driver when operations assigns a job.
 - **Admin console**: live dashboard, all orders with timelines, step and refund controls, travel desk booking for walk-in customers, partners (commission and pause), drivers, customers, support inbox, commission and fee settings, and a reset button.
@@ -42,7 +43,7 @@ Open http://localhost:3000. The first start creates the tables and loads the dem
 1. Push this folder to a new GitHub repository.
 2. In Railway: **New Project → Deploy from GitHub repo** and pick the repository.
 3. In the same project: **New → Database → PostgreSQL**.
-4. Open the app service → **Variables** and add `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, plus `JWT_SECRET` = any long random text.
+4. Open the app service → **Variables** and add `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`, plus `JWT_SECRET` = any long random text. To read real prescription photos, also add `ANTHROPIC_API_KEY` (from console.anthropic.com).
 5. Under **Settings → Networking**, click **Generate Domain**. Open that link.
 
 **Updating an existing deployment:** push the new code to the same GitHub repository and Railway redeploys by itself. New database columns are added automatically. Then press Admin console → Settings → Reset demo once to load the demo fleet drivers. Set `SIM_FLEET=off` to stop the simulated drivers.
@@ -52,6 +53,7 @@ To wipe the demo back to the start, use Admin console → Settings → Reset dem
 ## How it is built
 
 - `server/index.js`: Express API, pricing, order rules, live updates with Socket.io
+- `server/rx.js`: prescription reading with Claude and the eight checks
 - `server/catalog.js`: flights, ride types, parcel prices, status flows and who may move each step
 - `server/schema.sql`: PostgreSQL tables
 - `server/seed.js`: sample businesses, drivers, customers and two weeks of order history
@@ -60,4 +62,4 @@ To wipe the demo back to the start, use Admin console → Settings → Reset dem
 
 ## Before real customers
 
-This is a demo. Before launch you still need a real payment gateway (PayHere or Payments.lk), SMS one-time passwords, a live flight content provider, real maps and GPS tracking, native iOS and Android apps, privacy and security work for the Personal Data Protection Act, and SLTDA registration. All businesses, prices and fares in the demo are samples.
+This is a demo. Before launch you still need NMRA guidance on online dispensing and a controlled-medicine list confirmed with the NMRA, a real payment gateway (PayHere or Payments.lk), SMS one-time passwords, a live flight content provider, real maps and GPS tracking, native iOS and Android apps, privacy and security work for the Personal Data Protection Act, and SLTDA registration. All businesses, prices and fares in the demo are samples.
