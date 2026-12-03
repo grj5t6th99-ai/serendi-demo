@@ -48,6 +48,14 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/serendi npm start
 
 Open http://localhost:3000. The first start creates the tables and loads the demo data.
 
+## Put it online for free (Render + Neon)
+
+1. **Database on Neon** (free, does not expire): sign up at neon.com, create a project (region: Singapore), and copy the connection string.
+2. **App on Render** (free): sign up at render.com with GitHub, then **New → Blueprint** and pick this repository. Render reads `render.yaml`. Paste the Neon connection string as `DATABASE_URL` (and `ANTHROPIC_API_KEY` if you have one), then **Deploy**.
+3. Open the `onrender.com` link. The first start creates the tables and loads the demo data.
+
+The free app sleeps after 15 minutes with no visitors and takes about a minute to wake on the next visit. Open it a minute before a demo.
+
 ## Put it online with Railway
 
 1. Push this folder to a new GitHub repository.

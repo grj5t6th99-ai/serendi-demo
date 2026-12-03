@@ -1,0 +1,19 @@
+# One-click setup on Render (free plan). Render → New → Blueprint → pick this repository.
+# The database lives on Neon (free, does not expire): paste its connection string as DATABASE_URL when Render asks.
+services:
+  - type: web
+    name: serendi-demo
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: NODE_VERSION
+        value: "20"
+      - key: ANTHROPIC_API_KEY
+        sync: false

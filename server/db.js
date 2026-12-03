@@ -2,12 +2,19 @@ const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
 
-const url = process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/serendi';
+// Works with Railway, Render, Neon and Supabase. Hosted databases (Neon, Supabase) put sslmode=require in the link;
+// that is handled here so the link can be pasted exactly as the provider gives it.
+let url = process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/serendi';
+const wantSsl = process.env.PGSSL === 'require' || /sslmode=(require|verify)/.test(url) || /neon\.tech|supabase\.(co|com)/.test(url);
+url = url.replace(/([?&])(sslmode|channel_binding)=[^&]*/g, '$1').replace(/[?&]+$/, '').replace(/\?&/, '?');
 const pool = new Pool({
   connectionString: url,
-  ssl: process.env.PGSSL === 'require' ? { rejectUnauthorized: false } : false,
-  max: 10
+  ssl: wantSsl ? { rejectUnauthorized: false } : false,
+  max: 10,
+  idleTimeoutMillis: 30000
 });
+// A free database that sleeps when idle closes its connections; log it instead of crashing, and reconnect on the next query.
+pool.on('error', e => console.error('Database connection closed:', e.message));
 
 const q = (text, params) => pool.query(text, params).then(r => r.rows);
 const one = (text, params) => pool.query(text, params).then(r => r.rows[0] || null);
