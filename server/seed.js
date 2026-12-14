@@ -39,6 +39,38 @@ const PHARMACIES = [
   ['Kandy Family Pharmacy', 'Kandy', 'Kandy', 4.7, 'PH/CP/2022/0310', '8 am to 9 pm', 0.93]
 ];
 const PRODUCTS = [['Amlodipine 5 mg, 30 tablets', 360, true], ['Metformin 500 mg, 60 tablets', 480, true], ['Atorvastatin 20 mg, 30 tablets', 1050, true], ['Losartan 50 mg, 30 tablets', 690, true], ['Amoxicillin 500 mg, 15 capsules', 540, true], ['Salbutamol inhaler 100 mcg', 1250, true], ['Paracetamol 500 mg, 24 tablets', 120], ['Oral rehydration salts, 5 sachets', 250], ['Vitamin C 1000 mg, 20 tablets', 1450], ['Insect repellent lotion, 100 ml', 950], ['Antiseptic cream, 30 g', 480], ['Digital thermometer', 1850], ['Sunscreen SPF 50, 50 ml', 2400], ['Adult diapers, 10 pack', 2900]];
+// Markets abroad (prices in each country's own currency). All names are fictional samples.
+const ABROAD = {
+  PK: { cur: 'PKR', fx: 300 / 280, phone: '+92300100',
+    restaurants: [
+      ['Lahori Karahi House', 'Lahore', 'Gulberg, Lahore', 'Karahi', '30–40 min', 4.7, true, 22, [['Chicken karahi, half', 1650], ['Mutton karahi, half', 2900], ['Garlic naan', 120], ['Sweet lassi', 250]]],
+      ['Nihari Corner', 'Lahore', 'Anarkali, Lahore', 'Nihari and paye', '25–35 min', 4.6, true, 31, [['Beef nihari', 850], ['Paye', 900], ['Khamiri roti', 60], ['Kheer', 300]]],
+      ['Karachi Biryani Point', 'Karachi', 'Saddar, Karachi', 'Biryani', '25–35 min', 4.5, false, 12, [['Chicken biryani', 550], ['Beef biryani', 650], ['Raita', 80], ['Zarda', 250]]]
+    ],
+    pharmacies: [['Shifa Care Pharmacy', 'Lahore', 'Model Town, Lahore', 4.7, 'DRAP L-2023-114', 'Open 24 hours'], ['Al-Noor Pharmacy', 'Karachi', 'Clifton, Karachi', 4.6, 'DRAP K-2022-208', '9 am to 11 pm']],
+    products: [['Amlodipine 5 mg, 30 tablets', 450, true], ['Metformin 500 mg, 60 tablets', 380, true], ['Losartan 50 mg, 30 tablets', 620, true], ['Amoxicillin 500 mg, 15 capsules', 600, true], ['Paracetamol 500 mg, 20 tablets', 90], ['ORS sachets, pack of 10', 250], ['Vitamin C 1000 mg, 30 tablets', 850], ['Digital thermometer', 650], ['Baby diapers, 40 pack', 2400]],
+    caterers: [['Shaadi Feast Caterers', 'Lahore', 2200, 4.8, ['Waiters', 'Live BBQ station', 'Tent and crockery']]],
+    drivers: [['+923001110001', 'Imran Ali', 'bike', 'LEB-4417', 31.5150, 74.3440, false], ['+923002220001', 'Usman Tariq', 'car', 'LEA-2290', 31.5230, 74.3520, true], ['+923002220002', 'Bilal Ahmed', 'bike', 'LEC-7781', 31.4880, 74.3300, true], ['+923002220003', 'Zeeshan Haider', 'tuk', 'LRR-1120', 31.5600, 74.3150, true], ['+923002220004', 'Faraz Khan', 'car', 'KHI-5532', 24.8150, 67.0350, true], ['+923002220005', 'Kamran Shah', 'bike', 'KHB-8873', 24.8600, 67.0300, true]] },
+  BD: { cur: 'BDT', fx: 300 / 122, phone: '+88017100',
+    restaurants: [
+      ['Dhaka Kacchi Ghor', 'Dhaka', 'Dhanmondi, Dhaka', 'Kacchi biryani', '30–45 min', 4.7, true, 18, [['Kacchi biryani', 380], ['Morog polao', 320], ['Borhani', 80], ['Firni', 90]]],
+      ['Bhorta Bari', 'Dhaka', 'Gulshan, Dhaka', 'Bengali home food', '25–35 min', 4.6, true, 27, [['Rice with five bhortas', 260], ['Ilish fry', 650], ['Dal', 60], ['Mishti doi', 120]]]
+    ],
+    pharmacies: [['Shastho Pharmacy', 'Dhaka', 'Mirpur, Dhaka', 4.6, 'DGDA DH-2022-0912', '8 am to midnight']],
+    products: [['Amlodipine 5 mg, 30 tablets', 120, true], ['Metformin 500 mg, 60 tablets', 180, true], ['Losartan 50 mg, 30 tablets', 240, true], ['Amoxicillin 500 mg, 15 capsules', 210, true], ['Paracetamol 500 mg, 20 tablets', 40], ['ORS sachets, pack of 10', 60], ['Vitamin C 1000 mg, 30 tablets', 320], ['Digital thermometer', 350], ['Baby diapers, 40 pack', 1200]],
+    caterers: [['Biye Bari Caterers', 'Dhaka', 950, 4.7, ['Waiters', 'Kacchi in deg', 'Decorated buffet']]],
+    drivers: [['+8801711100001', 'Rahim Uddin', 'bike', 'DHA-11-2231', 23.7950, 90.4100, true], ['+8801711100002', 'Sohel Rana', 'car', 'DHA-GA-4410', 23.7480, 90.3760, true], ['+8801711100003', 'Jamal Hossain', 'tuk', 'DHA-TH-7712', 23.8200, 90.3680, true]] },
+  IN: { cur: 'INR', fx: 300 / 88, phone: '+91940000',
+    restaurants: [
+      ['Malabar Meals', 'Kochi', 'MG Road, Kochi', 'Kerala', '25–35 min', 4.7, true, 33, [['Kerala meals', 180], ['Malabar chicken biryani', 260], ['Appam and stew', 160], ['Palada payasam', 70]]],
+      ['Chennai Tiffin Centre', 'Chennai', 'T Nagar, Chennai', 'South Indian tiffin', '20–30 min', 4.6, true, 41, [['Masala dosa', 90], ['Idli and vada', 70], ['Filter coffee', 40], ['Chettinad chicken', 280]]]
+    ],
+    pharmacies: [['Kerala MediCare', 'Kochi', 'Edappally, Kochi', 4.7, 'KL-ERN 20B-4411', '8 am to 11 pm']],
+    products: [['Amlodipine 5 mg, 30 tablets', 45, true], ['Metformin 500 mg, 60 tablets', 60, true], ['Losartan 50 mg, 30 tablets', 95, true], ['Amoxicillin 500 mg, 15 capsules', 110, true], ['Paracetamol 500 mg, 15 tablets', 30], ['ORS sachets, pack of 10', 50], ['Vitamin C 1000 mg, 30 tablets', 220], ['Digital thermometer', 250], ['Baby diapers, 40 pack', 900]],
+    caterers: [['Kalyana Sadya Caterers', 'Kochi', 450, 4.8, ['Banana-leaf sadya', 'Servers', 'Payasam counter']]],
+    drivers: [['+919400100001', 'Arun Nair', 'car', 'KL-07-CD-4521', 9.9720, 76.2900, true], ['+919400100002', 'Vishnu Menon', 'tuk', 'KL-07-AU-2231', 10.0250, 76.3050, true], ['+919400100003', 'Anoop Thomas', 'bike', 'KL-07-BX-7781', 9.9650, 76.2450, true], ['+919400100004', 'Karthik Raman', 'car', 'TN-09-CA-1190', 13.0420, 80.2350, true]] }
+};
+
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const pick = a => a[Math.floor(rnd() * a.length)];
@@ -97,6 +129,38 @@ async function run() {
   }
   await q("INSERT INTO users(phone,name,role) VALUES('+94770000900','Operations Admin','admin'),('+94770000901','GTZ Travel Desk','agent')");
 
+  // Markets abroad: partners, drivers, and a customer in Doha who orders for his family in Lahore.
+  const abroadIds = {};
+  for (const [cc, A] of Object.entries(ABROAD)) {
+    let k = 1; const pu = async (pid, name) => q('INSERT INTO users(phone,name,role,partner_id,country) VALUES($1,$2,$3,$4,$5)', [A.phone + String(k++).padStart(4, '0'), name, 'partner', pid, cc]);
+    const ids = abroadIds[cc] = { restaurant: [], pharmacy: [], drivers: [] };
+    for (const [n, city, area, cu, t, r, local, h, menu] of A.restaurants) {
+      const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta,country) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', ['restaurant', n, city, area, r, { cu, t, local, h }, cc]); ids.restaurant.push(pr.id);
+      for (const [mn, mp] of menu) await q('INSERT INTO items(partner_id,kind,name,price,sort) VALUES($1,$2,$3,$4,$5)', [pr.id, 'menu', mn, mp, s++]);
+      await pu(pr.id, n + ' manager');
+    }
+    for (const [n, city, area, r, lic, hours] of A.pharmacies) {
+      const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta,country) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', ['pharmacy', n, city, area, r, { licence: lic, hours, pharmacist: 'Registered pharmacist on duty' }, cc]); ids.pharmacy.push(pr.id);
+      for (const [pn2, pp, rxq] of A.products) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'product', pn2, pp, s++, { rx_required: !!rxq }]);
+      await pu(pr.id, n + ' pharmacist');
+    }
+    for (const [n, city, pp, r, inc] of A.caterers) {
+      const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta,country) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', ['caterer', n, city, city, r, { inc }, cc]);
+      await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'package', 'Standard menu, per plate', pp, s++, { inc }]);
+      await pu(pr.id, n + ' events team');
+    }
+    for (const [ph, nm, v, pl, la, ln, sim] of A.drivers) {
+      const d = await one('INSERT INTO users(phone,name,role,vehicle,plate,lat,lng,loc_at,online,sim,country) VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$8,$9) RETURNING id', [ph, nm, 'driver', v, pl, la, ln, sim, cc]); ids.drivers.push(d.id);
+      if (sim) await q('INSERT INTO driver_shifts(driver_id,started_at) VALUES($1, now() - make_interval(mins => $2))', [d.id, 60 + Math.floor(rnd() * 300)]);
+      else await q("INSERT INTO driver_shifts(driver_id,started_at,ended_at) VALUES($1, now() - interval '3 hours', now() - interval '30 minutes')", [d.id]);
+    }
+  }
+  const locals = {};
+  for (const [cc, ph, nm] of [['PK', '+923331234567', 'Ayesha Khan'], ['BD', '+8801812345678', 'Nusrat Jahan'], ['IN', '+919847012345', 'Priya Menon']]) locals[cc] = (await one('INSERT INTO users(phone,name,role,wallet,points,country) VALUES($1,$2,$3,0,300,$4) RETURNING id', [ph, nm, 'customer', cc])).id;
+  const asif = await one("INSERT INTO users(phone,name,role,wallet,points,country,lang) VALUES('+97455500101','Asif Mahmood','customer',0,640,'QA','en') RETURNING id");
+  await q("INSERT INTO family(customer_id,name,relation,address,country,phone) VALUES($1,'Shahnaz Begum','Mother','Model Town, Lahore, House 42','PK','+923004561122'),($1,'Bilal Mahmood','Brother','Clifton, Karachi, Block 5','PK','+923217788990'),($1,'Asif Mahmood','Me','West Bay, Doha','PK',NULL)", [asif.id]);
+
+
   // History so the dashboards are not empty: completed orders over the last 14 days.
   const customers = [nimal.id, sarah.id, ...extra];
   const settings = DEFAULT_SETTINGS;
@@ -104,8 +168,9 @@ async function run() {
     const created = new Date(Date.now() - daysAgo * 864e5 - Math.floor(rnd() * 8) * 36e5);
     const shop = ['food', 'pharmacy'].includes(o.service), ride = ['rides', 'delivery'].includes(o.service);
     const profit = ride ? o.amount - (o.driver_pay || 0) : shop ? (o.commission || 0) + (o.fee || 0) - (o.driver_pay || 0) : (o.commission || 0);
-    const row = await one(`INSERT INTO orders(service,customer_id,partner_id,driver_id,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,created_at,updated_at,profit)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$13,$14) RETURNING id`, [o.service, o.customer, o.partner || null, o.driver || null, o.status, o.title, o.sub, o.amount, o.commission || 0, o.driver_pay || 0, o.pay || 'card', o.details || {}, created, profit]);
+    const cc = o.country || 'LK'; const cur = cc === 'LK' ? 'LKR' : ABROAD[cc].cur; const fx = cc === 'LK' ? 1 : ABROAD[cc].fx;
+    const row = await one(`INSERT INTO orders(service,customer_id,partner_id,driver_id,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,created_at,updated_at,profit,country,currency,fx,pay_currency,pay_amount)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12,$13,$13,$14,$15,$16,$17,$18,$19) RETURNING id`, [o.service, o.customer, o.partner || null, o.driver || null, o.status, o.title, o.sub, o.amount, o.commission || 0, o.driver_pay || 0, o.pay || 'card', o.details || {}, created, profit, cc, cur, fx, o.pay_currency || cur, o.pay_amount ?? o.amount]);
     await q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + row.id), row.id]);
     await q('INSERT INTO order_events(order_id,status,note,actor,created_at) VALUES($1,$2,$3,$4,$5)', [row.id, o.status, 'Imported history', 'system', created]);
   };
@@ -123,6 +188,17 @@ async function run() {
       if (svc === 'flights') { const a = pick(AIR); const to = pick(Object.keys(DEST)); const amt = Math.round(DEST[to].p * a.m) + settings.fees.flight_service; await mk({ service: 'flights', customer: c, status: 'completed', title: `CMB → ${to}, ${a.n}`, sub: '1 traveller', amount: amt, commission: settings.fees.flight_service }, d); }
       if (svc === 'pharmacy') { const pr = pick(prods); const sub = Number(pr.price) * 2; const fee = pick([160, 190, 220, 250]); const small = sub < 1500 ? 100 : 0; const amt = sub + fee + small; await mk({ service: 'pharmacy', customer: c, partner: pr.partner_id, driver: pick(drivers), status: 'delivered', title: pr.pname, sub: '2 × ' + pr.name, amount: amt, commission: Math.round(sub * 0.08), fee: fee + small, driver_pay: Math.max(150, Math.round(fee * 0.85 / 10) * 10), details: { fee_delivery: fee, fee_small: small } }, d); }
       if (svc === 'rentals') { await mk({ service: 'rentals', customer: c, partner: partnerIds.rental[0], status: 'returned', title: 'Toyota Axio with driver', sub: '3 days · BIA', amount: (11000 + 4500) * 3, commission: Math.round((11000 + 4500) * 3 * 0.15) }, d); }
+    }
+  }
+  // Order history abroad, in local currency. Some Lahore orders were paid from Doha.
+  for (let d = 12; d >= 1; d -= 1) {
+    for (const [cc, A] of Object.entries(ABROAD)) {
+      if (rnd() < (cc === 'PK' ? 0.15 : 0.45)) continue;
+      const ids = abroadIds[cc]; const rest = await one("SELECT p.id, p.name, i.name AS item, i.price FROM partners p JOIN items i ON i.partner_id=p.id WHERE p.id=$1 ORDER BY i.sort LIMIT 1", [pick(ids.restaurant)]);
+      const fee = cc === 'IN' ? 40 : cc === 'BD' ? 60 : 150; const amt = Number(rest.price) * 2 + fee;
+      const fromAbroad = cc === 'PK' && rnd() < 0.6;
+      await mk({ country: cc, service: 'food', customer: fromAbroad ? asif.id : locals[cc], partner: rest.id, driver: pick(ids.drivers), status: 'delivered', title: rest.name, sub: '2 × ' + rest.item, amount: amt, commission: Math.round(Number(rest.price) * 2 * 0.18), fee, driver_pay: Math.round(fee * 0.85), pay: fromAbroad ? 'abroad' : pick(A.cur === 'PKR' ? ['jazzcash', 'easypaisa', 'cash'] : A.cur === 'BDT' ? ['bkash', 'nagad', 'cash'] : ['upi', 'cash']), pay_currency: fromAbroad ? 'QAR' : null, pay_amount: fromAbroad ? +(amt * 3.64 / 280).toFixed(2) : null, details: { fee_delivery: fee, recipient: fromAbroad ? { name: 'Shahnaz Begum', relation: 'Mother' } : null } }, d);
+      if (rnd() < 0.5) { const r = pick(RIDES); const amt = Math.round(r.p / A.fx / 10) * 10; await mk({ country: cc, service: 'rides', customer: fromAbroad ? asif.id : locals[cc], driver: pick(ids.drivers), status: 'completed', title: r.n + ' ride', sub: 'City ride', amount: amt, commission: Math.round(amt * 0.11), driver_pay: Math.round(amt * 0.89), pay: 'cash' }, d); }
     }
   }
   // Nimal's upcoming trip, matching the customer app home screen.

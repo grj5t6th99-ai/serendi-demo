@@ -32,6 +32,18 @@ const dd = s => { const p = String(s || '').split('-'); const M = ['Jan', 'Feb',
 const clean = (s, n = 120) => String(s || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 
 let SETTINGS = {};
+// ---------- markets ----------
+// A market's prices: fixed amounts in Settings are written in LKR; k converts them to the market's currency (through USD) times its price level.
+function market(cc) {
+  const c = C.COUNTRIES[cc] ? cc : 'LK'; const M = C.COUNTRIES[c]; const fx = SETTINGS.fx || {};
+  const scale = num((SETTINGS.market_scale || {})[c]) || 1; const per = num(fx[M.cur]) || 1, lkr = num(fx.LKR) || 1;
+  return { ...M, k: c === 'LK' ? scale : per / lkr * scale, toLKR: lkr / per, open: !!num((SETTINGS.markets_on || {})[c] ?? 1) };
+}
+const roundU = (x, M) => Math.round(x / M.unit) * M.unit;
+const money = (x, M) => `${M.sym} ${Math.round(x).toLocaleString('en-US')}`;
+const localTime = (iso, M) => new Date(iso).toLocaleString('en-GB', { timeZone: (M && M.tz) || 'Asia/Colombo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+// Convert an amount between currencies with the demo rates.
+const convert = (x, from, to) => { const fx = SETTINGS.fx || {}; return x * (num(fx[to]) || 1) / (num(fx[from]) || 1); };
 // Start of today in Sri Lanka time, used for hours and trips "today".
 const DAY0 = "(date_trunc('day', now() AT TIME ZONE 'Asia/Colombo') AT TIME ZONE 'Asia/Colombo')";
 const HOURS_SQL = `SELECT driver_id, SUM(EXTRACT(EPOCH FROM (COALESCE(ended_at, now()) - GREATEST(started_at, ${DAY0}))) / 3600.0) AS h FROM driver_shifts WHERE COALESCE(ended_at, now()) > ${DAY0} GROUP BY driver_id`;
@@ -56,7 +68,7 @@ function auth(...roles) {
     } catch (e) { res.status(401).json({ error: 'Please sign in again' }); }
   };
 }
-const pubUser = u => ({ id: u.id, phone: u.phone, name: u.name, role: u.role, lang: u.lang, wallet: num(u.wallet), points: u.points, pass: u.pass, partner_id: u.partner_id, vehicle: u.vehicle, plate: u.plate, online: u.online, lat: u.lat, lng: u.lng, tier: u.points >= 5000 ? 'Platinum' : u.points >= 2000 ? 'Gold' : 'Blue' });
+const pubUser = u => ({ id: u.id, phone: u.phone, name: u.name, role: u.role, lang: u.lang, country: u.country || 'LK', wallet: num(u.wallet), points: u.points, pass: u.pass, partner_id: u.partner_id, vehicle: u.vehicle, plate: u.plate, online: u.online, lat: u.lat, lng: u.lng, tier: u.points >= 5000 ? 'Platinum' : u.points >= 2000 ? 'Gold' : 'Blue' });
 
 const ORDER_SQL = `SELECT o.*, p.name AS partner_name, p.type AS partner_type, p.area AS partner_area,
   c.name AS customer_name, c.phone AS customer_phone, d.name AS driver_name, d.phone AS driver_phone, d.vehicle AS driver_vehicle, d.plate AS driver_plate
@@ -64,7 +76,7 @@ const ORDER_SQL = `SELECT o.*, p.name AS partner_name, p.type AS partner_type, p
 function shape(o, events) {
   if (!o) return null;
   const flow = C.FLOWS[o.service] || [];
-  return { ...o, amount: num(o.amount), commission: num(o.commission), driver_pay: num(o.driver_pay), profit: o.profit === null || o.profit === undefined ? num(o.commission) : num(o.profit), flow, status_label: C.STATUS_LABEL[o.status] || o.status,
+  return { ...o, fx: num(o.fx) || 1, pay_amount: o.pay_amount == null ? null : num(o.pay_amount), amount: num(o.amount), commission: num(o.commission), driver_pay: num(o.driver_pay), profit: o.profit === null || o.profit === undefined ? num(o.commission) : num(o.profit), flow, status_label: C.STATUS_LABEL[o.status] || o.status,
     actions: (C.TRANS[o.service] || []).filter(t => t[0] === o.status).map(t => ({ to: t[1], by: t[2], label: t[3] })), events };
 }
 async function getOrder(id) {
@@ -80,7 +92,7 @@ async function cancelTransfers(t, o, actor) {
   const kids = await t.q("SELECT * FROM orders WHERE (details->>'transfer_for')::int=$1 AND status IN ('requested','accepted') FOR UPDATE", [o.id]);
   for (const k of kids) {
     await t.q("UPDATE orders SET status='cancelled', updated_at=now() WHERE id=$1", [k.id]);
-    if (k.paid && k.pay_method !== 'cash') await walletMove(t, k.customer_id, num(k.amount), 'refund', 'Refund: ' + k.title, k.id);
+    if (k.paid && k.pay_method !== 'cash' && k.country === 'LK') await walletMove(t, k.customer_id, num(k.amount), 'refund', 'Refund: ' + k.title, k.id);
     await event(t, k.id, 'cancelled', `Flight ${o.ref} was cancelled, so this ride was cancelled and refunded`, actor);
   }
 }
@@ -100,28 +112,28 @@ async function walletMove(t, userId, amount, kind, note, orderId) {
 
 // ---------- pricing ----------
 // Food and pharmacy delivery by distance, plus a small-order fee. Returns the customer lines and the rider's pay.
-function shopFees(sub, pickup, drop, user) {
-  const D = SETTINGS.delivery_pricing, S2 = SETTINGS.small_order;
+function shopFees(sub, pickup, drop, user, M = market('LK')) {
+  const D = SETTINGS.delivery_pricing, S2 = SETTINGS.small_order; const L = x => x * M.k; const pass = user && user.pass && M.cc === 'LK';
   const k = Math.max(1, (C.km(pickup, drop) ?? 3) * D.road_factor);
   if (D.max_km && k > D.max_km) fail(400, `This shop delivers up to ${D.max_km} km. Your address is about ${Math.round(k)} km away.`);
-  const gross = Math.round((D.base + D.per_km * k) / 10) * 10;
-  const fee = user && user.pass ? 0 : gross;
-  const rider = Math.max(D.min_rider_pay, Math.round(gross * D.rider_share / 10) * 10);
-  const small = sub < S2.threshold ? S2.fee : 0;
-  const lines = [[`Delivery, ${k.toFixed(1)} km${user && user.pass ? ' (Serendi Pass)' : ''}`, fee]];
-  if (small) lines.push([`Small order fee (under Rs ${S2.threshold.toLocaleString('en-US')})`, small]);
+  const gross = roundU(L(D.base) + L(D.per_km) * k, M);
+  const fee = pass ? 0 : gross;
+  const rider = Math.max(roundU(L(D.min_rider_pay), M), roundU(gross * D.rider_share, M));
+  const small = sub < L(S2.threshold) ? roundU(L(S2.fee), M) : 0;
+  const lines = [[`Delivery, ${k.toFixed(1)} km${pass ? ' (Serendi Pass)' : ''}`, fee]];
+  if (small) lines.push([`Small order fee (under ${money(L(S2.threshold), M)})`, small]);
   return { lines, fee, small, rider, km: +k.toFixed(1) };
 }
 // Ride fare from road distance and time, per vehicle class.
-function rideFare(cls, rt) {
-  const P = SETTINGS.ride_pricing; const g = k => num(P[`${cls}_${k}`]);
-  const base = g('base'), dist = Math.round(g('km') * rt.km), time = Math.round(g('min') * rt.min);
+function rideFare(cls, rt, M = market('LK')) {
+  const P = SETTINGS.ride_pricing; const g = k => num(P[`${cls}_${k}`]) * M.k;
+  const base = Math.round(g('base')), dist = Math.round(g('km') * rt.km), time = Math.round(g('min') * rt.min);
   const lines = [['Base fare', base], [`Distance, ${rt.km.toFixed(1)} km`, dist], [`Time, about ${rt.min} min`, time]];
   let sub = base + dist + time;
-  if (sub < g('minfare')) { lines.push(['Minimum fare top-up', g('minfare') - sub]); sub = g('minfare'); }
+  const minf = Math.round(g('minfare')); if (sub < minf) { lines.push(['Minimum fare top-up', minf - sub]); sub = minf; }
   const surge = Math.min(num(P.surge) || 1, num(P.surge_cap) || 2);
   if (surge > 1.001) { const add = Math.round(sub * (surge - 1)); lines.push([`Busy-time price × ${surge}`, add]); sub += add; }
-  const round = Math.ceil(sub / 10) * 10 - sub; if (round) lines.push(['Rounding', round]);
+  const round = Math.ceil(sub / M.unit) * M.unit - sub; if (round) lines.push(['Rounding', round]);
   return { lines, fare: sub + round };
 }
 // What Serendi keeps on an order: commission and fees it collects, minus what it pays the rider.
@@ -130,8 +142,17 @@ function profitOf(service, commission, driverPay, d) {
   if (C.SHOP.includes(service)) return r2(num(commission) + num(d.fee_delivery) + num(d.fee_small) - num(driverPay));
   return r2(num(commission));
 }
+const SVC_NAME = { flights: 'Flights', hotels: 'Hotels', food: 'Food delivery', rides: 'Rides', catering: 'Catering', rentals: 'Vehicle rentals', delivery: 'Parcel delivery', pharmacy: 'Pharmacy' };
 async function quote(service, b, user, strict) {
+  const M = market(b.country);
+  if (!M.open) fail(400, `Serendi is not open in ${M.n} yet`);
+  if (!M.services.includes(service)) fail(400, `${SVC_NAME[service] || 'This service'} is not available in ${M.n} yet`);
+  const qt = await quoteIn(service, b, user, strict, M); qt.market = M; return qt;
+}
+async function quoteIn(service, b, user, strict, M) {
   const com = SETTINGS.commission || {}; const fees = SETTINGS.fees || {};
+  // L: a fixed LKR amount from Settings in this market's currency.
+  const L = x => M.cc === 'LK' && M.k === 1 ? x : roundU(x * M.k, M);
   if (service === 'flights') {
     const from = b.from, to = b.to; if (!C.AP[from] || !C.AP[to] || from === to) fail(400, 'Pick two different airports');
     const a = C.AIR.find(x => x.c === b.airline); if (!a) fail(400, 'Pick a flight');
@@ -139,24 +160,30 @@ async function quote(service, b, user, strict) {
     const ret = b.trip === 'return';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) fail(400, 'Pick a departure date');
     if (ret && (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.ret || '')) || b.ret < b.date)) fail(400, 'Pick a return date on or after the departure date');
-    const other = to !== 'CMB' ? to : from; const base = (C.DEST[other] || { p: 60000 }).p * (to !== 'CMB' && from !== 'CMB' ? 1.4 : 1);
-    const hrs = (C.DEST[other] || { h: 4 }).h + (a.m < 0.95 ? 3 : 0);
-    const fare = r2(base * a.m * pax * (ret ? AP.return_factor : 1));
-    const lines = [[`Fare${ret ? ', return' : ''} × ${pax}`, fare], [`Service fee × ${pax}`, fees.flight_service * pax]];
+    const other = to !== 'CMB' ? to : from; const cor = C.CORRIDORS[`${from}-${to}`] || C.CORRIDORS[`${to}-${from}`];
+    const base = cor ? cor.p : (C.DEST[other] || { p: 60000 }).p * (to !== 'CMB' && from !== 'CMB' ? 1.4 : 1);
+    const hrs = (cor ? cor.h : (C.DEST[other] || { h: 4 }).h) + (a.m < 0.95 ? 3 : 0);
+    const fare = L(r2(base * a.m * pax * (ret ? AP.return_factor : 1)));
+    const lines = [[`Fare${ret ? ', return' : ''} × ${pax}`, fare], [`Service fee × ${pax}`, L(fees.flight_service) * pax]];
     const legs = [{ from, to, date: b.date, dep: a.d }]; if (ret) legs.push({ from: to, to: from, date: b.ret, dep: a.r });
-    // Airport rides: one per leg that leaves from or lands at Colombo, each a real driver job.
-    const transfers = []; const addr = clean(b.address || 'Colombo 03', 80);
+    // Airport rides: one per leg that leaves from or lands at an airport in this market, each a real driver job.
+    const transfers = []; const addr = clean(b.address || M.home, 80);
     if (b.addons && b.addons.pickup) {
-      const home = C.geocode(addr), bia = C.geocode('BIA'); const veh = pax > 4 ? 'van' : 'car'; const rt = await geo.route(home, bia); const price = rideFare(veh, rt).fare;
+      const home = C.geocode(addr, M.cc); const veh = pax > 4 ? 'van' : 'car'; const routes = {};
+      const ap = code => C.AIRPORT_PLACE[code] && C.AIRPORT_PLACE[code][0] === M.cc ? C.AIRPORT_PLACE[code][1] : null;
       for (const l of legs) {
-        const depAt = new Date(`${l.date}T${l.dep}:00+05:30`);
-        if (l.from === 'CMB') transfers.push({ dir: 'to_airport', at: new Date(depAt - AP.early_h * 36e5).toISOString(), from: addr, to: 'BIA airport', pickup: home, drop: bia, vehicle: veh, price, km: rt.km, min: rt.min, route: rt.coords, flight: `${a.c} ${l.from}→${l.to}` });
-        if (l.to === 'CMB') transfers.push({ dir: 'from_airport', at: new Date(+depAt + (hrs + 0.75) * 36e5).toISOString(), from: 'BIA airport, arrivals', to: addr, pickup: bia, drop: home, vehicle: veh, price, km: rt.km, min: rt.min, route: rt.coords.slice().reverse(), flight: `${a.c} ${l.from}→${l.to}` });
+        const depAt = new Date(`${l.date}T${l.dep}:00${C.AIRPORT_TZ[l.from] || '+05:30'}`);
+        for (const [code, dir] of [[l.from, 'to_airport'], [l.to, 'from_airport']]) {
+          const name = ap(code); if (!name) continue;
+          const pt = C.geocode(name, M.cc); const rt = routes[code] || (routes[code] = await geo.route(home, pt)); const price = rideFare(veh, rt, M).fare;
+          if (dir === 'to_airport') transfers.push({ dir, airport: name, at: new Date(depAt - AP.early_h * 36e5).toISOString(), from: addr, to: name, pickup: home, drop: pt, vehicle: veh, price, km: rt.km, min: rt.min, route: rt.coords, flight: `${a.c} ${l.from}→${l.to}` });
+          else transfers.push({ dir, airport: name, at: new Date(+depAt + (hrs + 0.75) * 36e5).toISOString(), from: name + ', arrivals', to: addr, pickup: pt, drop: home, vehicle: veh, price, km: rt.km, min: rt.min, route: rt.coords.slice().reverse(), flight: `${a.c} ${l.from}→${l.to}` });
+        }
       }
-      for (const x of transfers) lines.push([`Airport ride, ${x.dir === 'to_airport' ? 'to BIA' : 'from BIA'}, ${slTime(x.at)}${veh === 'van' ? ' (van)' : ''}`, x.price]);
+      for (const x of transfers) lines.push([`Airport ride, ${x.dir === 'to_airport' ? 'to ' + x.airport : 'from ' + x.airport}, ${localTime(x.at, M)}${veh === 'van' ? ' (van)' : ''}`, x.price]);
     }
-    for (const [k, [label, price, per]] of Object.entries(C.FLIGHT_ADDONS)) if (k !== 'pickup' && b.addons && b.addons[k]) lines.push([label, per === 'pax' ? price * pax : price]);
-    return { lines, title: `${from} ${ret ? '⇄' : '→'} ${to}, ${a.n}`, sub: ret ? `${dd(b.date)} to ${dd(b.ret)}, return · ${pax} traveller${pax > 1 ? 's' : ''}` : `${dd(b.date)}, ${a.d} · ${pax} traveller${pax > 1 ? 's' : ''}`, commission: fees.flight_service * pax,
+    for (const [k, [label, price, per]] of Object.entries(C.FLIGHT_ADDONS)) if (k !== 'pickup' && b.addons && b.addons[k]) lines.push([label, per === 'pax' ? L(price) * pax : L(price)]);
+    return { lines, title: `${from} ${ret ? '⇄' : '→'} ${to}, ${a.n}`, sub: ret ? `${dd(b.date)} to ${dd(b.ret)}, return · ${pax} traveller${pax > 1 ? 's' : ''}` : `${dd(b.date)}, ${a.d} · ${pax} traveller${pax > 1 ? 's' : ''}`, commission: L(fees.flight_service) * pax,
       details: { from, to, date: b.date, pax, airline: a.c, airline_name: a.n, dep: a.d, trip: ret ? 'return' : 'one_way', ret: ret ? b.ret : null, ret_dep: ret ? a.r : null, hours: hrs, address: addr, addons: b.addons || {}, transfers } };
   }
   if (service === 'hotels') {
@@ -167,24 +194,24 @@ async function quote(service, b, user, strict) {
   }
   if (service === 'food') {
     const p = await db.one("SELECT * FROM partners WHERE id=$1 AND type='restaurant'", [b.partner_id]);
-    if (!p || !p.active) fail(400, 'This restaurant is not available'); if (!p.open) fail(400, `${p.name} is closed right now`);
+    if (!p || !p.active || p.country !== M.cc) fail(400, 'This restaurant is not available'); if (!p.open) fail(400, `${p.name} is closed right now`);
     const want = (b.items || []).filter(x => parseInt(x.qty) > 0); if (!want.length) fail(400, 'Your cart is empty');
     const menu = await db.q("SELECT * FROM items WHERE partner_id=$1 AND kind='menu'", [p.id]);
     const lines = []; let sub = 0; const picked = [];
     for (const w of want) { const m = menu.find(x => x.id === Number(w.item_id)); if (!m || !m.available) fail(400, 'An item in your cart is sold out'); const qn = Math.min(20, parseInt(w.qty)); lines.push([`${qn} × ${m.name}`, num(m.price) * qn]); sub += num(m.price) * qn; picked.push({ name: m.name, qty: qn, price: num(m.price) }); }
-    const pk = C.geocode(p.area), dp = C.geocode(b.address || 'Colombo 03'); const sf = shopFees(sub, pk, dp, user);
-    lines.push(...sf.lines, ['Service fee', fees.food_service]);
-    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), commission: r2(sub * num(p.commission ?? com.food)) + fees.food_service, driver_pay: sf.rider, details: { items: picked, address: clean(b.address || 'Colombo 03', 80), eta: p.meta && p.meta.t, pickup: pk, drop: dp, km: sf.km, fee_delivery: sf.fee, fee_small: sf.small } };
+    const pk = C.geocode(p.area, M.cc), dp = C.geocode(b.address || M.home, M.cc); const sf = shopFees(sub, pk, dp, user, M);
+    lines.push(...sf.lines, ['Service fee', L(fees.food_service)]);
+    return { partner_id: p.id, lines, title: p.name, sub: picked.map(x => `${x.qty} × ${x.name}`).join(', '), commission: r2(sub * num(p.commission ?? com.food)) + L(fees.food_service), driver_pay: sf.rider, details: { items: picked, address: clean(b.address || M.home, 80), eta: p.meta && p.meta.t, pickup: pk, drop: dp, km: sf.km, fee_delivery: sf.fee, fee_small: sf.small } };
   }
   if (service === 'rides') {
     const r = C.RIDES[parseInt(b.type)]; if (!r) fail(400, 'Pick a vehicle');
-    const pickup = C.geocode(b.from), drop = C.geocode(b.to); const rt = await geo.route(pickup, drop);
-    const f = rideFare(r.k, rt);
-    return { lines: f.lines, label: 'Locked fare', title: `${r.n} ride`, sub: `${clean(b.from, 60)} → ${clean(b.to, 60)} · ${rt.km.toFixed(1)} km`, commission: r2(f.fare * com.rides), driver_pay: r2(f.fare * (1 - com.rides)), details: { type: r.n, vehicle: r.vehicle, from: clean(b.from, 80), to: clean(b.to, 80), when: b.when === 'later' ? 'later' : 'now', pickup, drop, km: rt.km, min: rt.min, route: rt.coords, route_source: rt.source } };
+    const pickup = C.geocode(b.from, M.cc), drop = C.geocode(b.to, M.cc); const rt = await geo.route(pickup, drop);
+    const f = rideFare(r.k, rt, M);
+    return { lines: f.lines, label: 'Locked fare', title: `${r.k === 'tuk' ? M.tuk : r.n} ride`, sub: `${clean(b.from, 60)} → ${clean(b.to, 60)} · ${rt.km.toFixed(1)} km`, commission: r2(f.fare * com.rides), driver_pay: r2(f.fare * (1 - com.rides)), details: { type: r.n, vehicle: r.vehicle, from: clean(b.from, 80), to: clean(b.to, 80), when: b.when === 'later' ? 'later' : 'now', pickup, drop, km: rt.km, min: rt.min, route: rt.coords, route_source: rt.source } };
   }
   if (service === 'catering') {
-    const pk = await db.one("SELECT i.*, p.name AS pname, p.active, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.partner_id=$1 AND i.kind='package' ORDER BY i.sort LIMIT 1", [b.partner_id]);
-    if (!pk || !pk.active) fail(400, 'This caterer is not available');
+    const pk = await db.one("SELECT i.*, p.name AS pname, p.active, p.country, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.partner_id=$1 AND i.kind='package' ORDER BY i.sort LIMIT 1", [b.partner_id]);
+    if (!pk || !pk.active || pk.country !== M.cc) fail(400, 'This caterer is not available');
     const st = C.STYLES[parseInt(b.style)] || C.STYLES[0]; const g = Math.min(2000, Math.max(10, parseInt(b.guests) || 100));
     const pp = r2(num(pk.price) * st[1]); const total = pp * g; const dep = r2(total * 0.25);
     const occ = C.OCCASIONS.includes(b.occ) ? b.occ : 'Wedding';
@@ -203,31 +230,31 @@ async function quote(service, b, user, strict) {
   }
   if (service === 'delivery') {
     const sz = C.SIZES[parseInt(b.size)] || C.SIZES[1]; const sp = C.SPEEDS[parseInt(b.speed)] || C.SPEEDS[1];
-    const lines = [['Delivery fee', sz[1] + sp[1]]]; if (b.cod) lines.push(['Cash-on-delivery service', fees.cod_fee]);
+    const lines = [['Delivery fee', L(sz[1] + sp[1])]]; if (b.cod) lines.push(['Cash-on-delivery service', L(fees.cod_fee)]);
     const amt = lines.reduce((s, l) => s + l[1], 0);
-    return { lines, title: `Parcel to ${clean(b.to, 40)}`, sub: `${sz[0]} · ${sp[0]}`, commission: r2(amt * com.delivery), driver_pay: r2(amt * (1 - com.delivery)), details: { from: clean(b.from, 80), to: clean(b.to, 80), size: sz[0], speed: sp[0], cod: !!b.cod, cod_amount: b.cod ? Math.max(0, parseInt(b.cod_amount) || 0) : 0, pickup: C.geocode(b.from), drop: C.geocode(b.to) } };
+    return { lines, title: `Parcel to ${clean(b.to, 40)}`, sub: `${sz[0]} · ${sp[0]}`, commission: r2(amt * com.delivery), driver_pay: r2(amt * (1 - com.delivery)), details: { from: clean(b.from, 80), to: clean(b.to, 80), size: sz[0], speed: sp[0], cod: !!b.cod, cod_amount: b.cod ? Math.max(0, parseInt(b.cod_amount) || 0) : 0, pickup: C.geocode(b.from, M.cc), drop: C.geocode(b.to, M.cc) } };
   }
   if (service === 'pharmacy') {
     if (b.request_id) {
-      const rq = await db.one(`SELECT r.*, p.name AS pname, p.area, p.commission AS pcom, x.customer_id, x.patient, x.id AS rx_id, x.verdict FROM rx_requests r JOIN partners p ON p.id=r.partner_id JOIN prescriptions x ON x.id=r.prescription_id WHERE r.id=$1`, [b.request_id]);
-      if (!rq || !user || rq.customer_id !== user.id) fail(404, 'Quote not found');
+      const rq = await db.one(`SELECT r.*, p.name AS pname, p.area, p.country, p.commission AS pcom, x.customer_id, x.patient, x.id AS rx_id, x.verdict FROM rx_requests r JOIN partners p ON p.id=r.partner_id JOIN prescriptions x ON x.id=r.prescription_id WHERE r.id=$1`, [b.request_id]);
+      if (!rq || !user || rq.customer_id !== user.id || rq.country !== M.cc) fail(404, 'Quote not found');
       if (rq.status !== 'quoted') fail(400, rq.status === 'accepted' ? 'You already accepted this quote' : 'This quote is no longer open');
       if (rq.verdict === 'rejected') fail(400, 'This prescription was not accepted');
       const items = (rq.quote.items || []).filter(i => i.available !== false && num(i.qty) > 0);
       if (!items.length) fail(400, 'The pharmacy has none of these medicines in stock');
       const lines = items.map(i => [`${i.qty} × ${i.name}`, num(i.price) * num(i.qty)]); const sub = lines.reduce((a, l) => a + l[1], 0);
-      const addr = clean(b.address || 'Colombo 03, Galle Road', 80);
-      const pk = C.geocode(rq.area), dp = C.geocode(addr); const sf = shopFees(sub, pk, dp, user); lines.push(...sf.lines);
+      const addr = clean(b.address || M.home, 80);
+      const pk = C.geocode(rq.area, M.cc), dp = C.geocode(addr, M.cc); const sf = shopFees(sub, pk, dp, user, M); lines.push(...sf.lines);
       return { partner_id: rq.partner_id, lines, title: rq.pname, sub: `Prescription for ${rq.patient || 'customer'} · ${items.length} item${items.length > 1 ? 's' : ''}`, commission: r2(sub * num(rq.pcom ?? com.pharmacy ?? 0.08)), driver_pay: sf.rider, details: { rx: true, rx_id: rq.rx_id, request_id: rq.id, patient: rq.patient, items: items.map(i => ({ name: i.name, qty: num(i.qty), price: num(i.price) })), address: addr, pickup: pk, drop: dp, km: sf.km, fee_delivery: sf.fee, fee_small: sf.small } };
     }
     const p = await db.one("SELECT * FROM partners WHERE id=$1 AND type='pharmacy'", [b.partner_id]);
-    if (!p || !p.active) fail(400, 'This pharmacy is not available');
+    if (!p || !p.active || p.country !== M.cc) fail(400, 'This pharmacy is not available');
     const want = (b.items || []).filter(x => parseInt(x.qty) > 0); if (!want.length) fail(400, 'Your basket is empty');
     const prods = await db.q("SELECT * FROM items WHERE partner_id=$1 AND kind='product'", [p.id]);
     const lines = []; let sub = 0; const picked = [];
     for (const w of want) { const m = prods.find(x => x.id === Number(w.item_id)); if (!m || !m.available) fail(400, 'An item in your basket is out of stock'); const qn = Math.min(20, parseInt(w.qty)); lines.push([`${qn} × ${m.name}`, num(m.price) * qn]); sub += num(m.price) * qn; picked.push({ name: m.name, qty: qn, price: num(m.price), rx_required: !!(m.meta && m.meta.rx_required) }); }
-    const addr = clean(b.address || 'Colombo 03, Galle Road', 80);
-    const pk = C.geocode(p.area), dp = C.geocode(addr); const sf = shopFees(sub, pk, dp, user); lines.push(...sf.lines);
+    const addr = clean(b.address || M.home, 80);
+    const pk = C.geocode(p.area, M.cc), dp = C.geocode(addr, M.cc); const sf = shopFees(sub, pk, dp, user, M); lines.push(...sf.lines);
     // Medicines the pharmacy marked as prescription-only need an attached prescription that lists them.
     const needs = picked.filter(x => x.rx_required).map(x => x.name);
     let rxInfo = null, problem = null;
@@ -272,7 +299,7 @@ app.post('/api/auth/verify', wrap(async (req, res) => {
   res.json({ token: jwt.sign({ id: u.id, role: u.role }, SECRET, { expiresIn: '30d' }), user: pubUser(u) });
 }));
 app.get('/api/demo-accounts', wrap(async (req, res) => {
-  const rows = await db.q("SELECT u.phone, u.name, u.role, u.vehicle, p.name AS partner, p.type FROM users u LEFT JOIN partners p ON p.id=u.partner_id WHERE u.role<>'customer' OR u.phone IN ('+94770000001','+447700900123') ORDER BY u.role, p.type, u.id");
+  const rows = await db.q("SELECT u.phone, u.name, u.role, u.vehicle, u.country, p.name AS partner, p.type FROM users u LEFT JOIN partners p ON p.id=u.partner_id WHERE (u.role<>'customer' AND NOT (u.role='driver' AND u.sim)) OR u.phone IN ('+94770000001','+447700900123','+97455500101') ORDER BY (u.country<>'LK'), u.role, p.type, u.id");
   res.json(rows);
 }));
 app.get('/api/me', auth(), wrap(async (req, res) => {
@@ -281,7 +308,7 @@ app.get('/api/me', auth(), wrap(async (req, res) => {
   if (req.user.role === 'driver') { out.hours_today = await hoursToday(req.user.id); out.max_hours = SETTINGS.max_hours || 10; }
   res.json(out);
 }));
-app.post('/api/me/lang', auth(), wrap(async (req, res) => { const l = ['en', 'si', 'ta'].includes(req.body.lang) ? req.body.lang : 'en'; await db.q('UPDATE users SET lang=$1 WHERE id=$2', [l, req.user.id]); res.json({ ok: true }); }));
+app.post('/api/me/lang', auth(), wrap(async (req, res) => { const l = ['en', 'si', 'ta', 'ur', 'bn', 'hi'].includes(req.body.lang) ? req.body.lang : 'en'; await db.q('UPDATE users SET lang=$1 WHERE id=$2', [l, req.user.id]); res.json({ ok: true }); }));
 app.post('/api/me/pass', auth('customer'), wrap(async (req, res) => {
   const on = !!req.body.on; const price = SETTINGS.pass_price || 549;
   await db.tx(async t => {
@@ -293,19 +320,22 @@ app.post('/api/me/pass', auth('customer'), wrap(async (req, res) => {
 
 // ---------- catalog ----------
 app.get('/api/catalog', wrap(async (req, res) => {
-  const partners = await db.q('SELECT id,type,name,city,area,rating,meta,open FROM partners WHERE active ORDER BY id');
+  const partners = await db.q('SELECT id,type,name,city,area,rating,meta,open,country FROM partners WHERE active ORDER BY id');
   const items = await db.q('SELECT i.id,i.partner_id,i.kind,i.name,i.price,i.meta,i.available FROM items i JOIN partners p ON p.id=i.partner_id WHERE p.active ORDER BY i.sort, i.id');
   const by = {}; for (const i of items) (by[i.partner_id] = by[i.partner_id] || []).push({ ...i, price: num(i.price) });
   const P = t => partners.filter(p => p.type === t).map(p => ({ ...p, rating: num(p.rating), items: by[p.id] || [] }));
-  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), delivery_pricing: SETTINGS.delivery_pricing, small_order: SETTINGS.small_order, rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS, airport: SETTINGS.airport }, ride_pricing: SETTINGS.ride_pricing, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.map(p => p[0]) });
+  res.json({ hotels: P('hotel'), restaurants: P('restaurant'), caterers: P('caterer'), rentals: P('rental'), pharmacies: P('pharmacy'), delivery_pricing: SETTINGS.delivery_pricing, small_order: SETTINGS.small_order, rx_valid_days: SETTINGS.rx_valid_days || 30, ai_check: RX.aiOn(), flights: { AP: C.AP, DEST: C.DEST, AIR: C.AIR, ADDONS: C.FLIGHT_ADDONS, airport: SETTINGS.airport, CORRIDORS: C.CORRIDORS, AIRPORT_PLACE: C.AIRPORT_PLACE }, ride_pricing: SETTINGS.ride_pricing, rides: C.RIDES, sizes: C.SIZES, speeds: C.SPEEDS, occasions: C.OCCASIONS, styles: C.STYLES, driver_day: C.DRIVER_DAY, cdw_day: C.CDW_DAY, fees: SETTINGS.fees, pass_price: SETTINGS.pass_price, usd_rate: SETTINGS.usd_rate, flows: C.FLOWS, labels: C.STATUS_LABEL, places: C.PLACES.filter(p => p[4] === 'LK').map(p => p[0]),
+    places_by: Object.fromEntries(Object.keys(C.COUNTRIES).map(cc => [cc, C.PLACES.filter(p => p[4] === cc).map(p => p[0])])),
+    countries: Object.fromEntries(Object.keys(C.COUNTRIES).map(cc => { const M = market(cc); return [cc, { ...C.COUNTRIES[cc], k: M.k, open: M.open }]; })), fx: SETTINGS.fx, abroad: C.ABROAD, pay_labels: C.PAY_LABEL });
 }));
 
 // ---------- orders ----------
 app.post('/api/rides/estimate', auth('customer', 'agent', 'admin'), wrap(async (req, res) => {
-  const pickup = C.geocode(req.body.from), drop = C.geocode(req.body.to); const rt = await geo.route(pickup, drop);
-  res.json({ km: rt.km, min: rt.min, source: rt.source, pickup, drop, route: rt.coords, options: C.RIDES.map((r, i) => ({ type: i, n: r.n, fare: rideFare(r.k, rt).fare })) });
+  const M = market(req.body.country); const pickup = C.geocode(req.body.from, M.cc), drop = C.geocode(req.body.to, M.cc); const rt = await geo.route(pickup, drop);
+  res.json({ country: M.cc, currency: M.cur, km: rt.km, min: rt.min, source: rt.source, pickup, drop, route: rt.coords, options: C.RIDES.map((r, i) => ({ type: i, n: r.k === 'tuk' ? M.tuk : r.n, fare: rideFare(r.k, rt, M).fare })) });
 }));
-app.post('/api/quote', auth('customer', 'agent', 'admin'), wrap(async (req, res) => { const qt = await quote(req.body.service, req.body, req.user); res.json({ lines: qt.lines, total: total(qt), label: qt.label || 'Total', title: qt.title, sub: qt.sub, needs_rx: qt.needs_rx || [], rx_problem: qt.rx_problem || null, details: qt.details && qt.details.transfers ? { transfers: qt.details.transfers.map(({ route, ...x }) => x) } : undefined }); }));
+app.post('/api/quote', auth('customer', 'agent', 'admin'), wrap(async (req, res) => { const qt = await quote(req.body.service, req.body, req.user); const tot = total(qt); const pc = C.ABROAD.includes(req.body.pay_currency) ? req.body.pay_currency : null;
+  res.json({ lines: qt.lines, total: tot, country: qt.market.cc, currency: qt.market.cur, sym: qt.market.sym, pay_methods: [...qt.market.pay, 'abroad'], abroad: pc ? { currency: pc, amount: +convert(tot, qt.market.cur, pc).toFixed(2) } : null, label: qt.label || 'Total', title: qt.title, sub: qt.sub, needs_rx: qt.needs_rx || [], rx_problem: qt.rx_problem || null, details: qt.details && qt.details.transfers ? { transfers: qt.details.transfers.map(({ route, ...x }) => x) } : undefined }); }));
 app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res) => {
   let customer = req.user;
   if (req.user.role !== 'customer') {
@@ -316,24 +346,32 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
   }
   const service = req.body.service; const qt = await quote(service, req.body, customer, true); const amt = total(qt);
   const transfers = (qt.details && qt.details.transfers) || []; const tAmt = transfers.reduce((a, x) => a + x.price, 0); const childIds = [];
-  const pay = ['card', 'qr', 'wallet', 'cash'].includes(req.body.pay) ? req.body.pay : 'card';
+  const M = qt.market;
+  const pay = [...M.pay, 'abroad'].includes(req.body.pay) ? req.body.pay : 'card';
   if (pay === 'cash' && !['food', 'rides', 'delivery', 'pharmacy'].includes(service)) fail(400, 'Cash is only for food, rides, parcels and pharmacy');
+  // Paying from abroad: the card is charged in the payer's currency; the order and the partner stay in the market's currency.
+  const payCur = pay === 'abroad' ? (C.ABROAD.includes(req.body.pay_currency) ? req.body.pay_currency : 'QAR') : M.cur;
+  const payAmt = pay === 'abroad' ? +convert(amt, M.cur, payCur).toFixed(2) : amt;
+  // Ordering for a family member: the order goes to their address and they get the updates by SMS.
+  let recipient = null;
+  if (req.body.family_id) { const f = await db.one('SELECT * FROM family WHERE id=$1 AND customer_id=$2', [req.body.family_id, customer.id]); if (f && f.relation !== 'Me') recipient = { id: f.id, name: f.name, relation: f.relation, phone: f.phone, address: f.address, country: f.country }; }
   const id = await db.tx(async t => {
     const fresh = await t.one('SELECT wallet FROM users WHERE id=$1 FOR UPDATE', [customer.id]);
     if (pay === 'wallet' && num(fresh.wallet) < amt) fail(400, 'Not enough wallet balance. Top up or pay by card.');
     const status = C.FLOWS[service][0];
-    const o = await t.one(`INSERT INTO orders(service,customer_id,partner_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [service, customer.id, qt.partner_id || null, req.user.role !== 'customer' ? req.user.id : null, status, qt.title, qt.sub, amt - tAmt, qt.commission || 0, qt.driver_pay || 0, pay, pay !== 'cash', { ...qt.details, lines: qt.lines }]);
+    const o = await t.one(`INSERT INTO orders(service,customer_id,partner_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,country,currency,fx,pay_currency,pay_amount)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`, [service, customer.id, qt.partner_id || null, req.user.role !== 'customer' ? req.user.id : null, status, qt.title, qt.sub, amt - tAmt, qt.commission || 0, qt.driver_pay || 0, pay, pay !== 'cash', { ...qt.details, lines: qt.lines, recipient }, M.cc, M.cur, M.toLKR, payCur, payAmt]);
     const prof = ['rides', 'delivery'].includes(service) ? r2(amt - tAmt - num(qt.driver_pay)) : profitOf(service, qt.commission || 0, qt.driver_pay || 0, qt.details || {});
     await t.q('UPDATE orders SET ref=$1, profit=$3 WHERE id=$2', ['SR' + (482000 + o.id), o.id, prof]);
+    if (pay === 'wallet' && M.cc !== 'LK') fail(400, 'The Serendi Wallet is in rupees and works in Sri Lanka only. Pay by card.');
     if (pay === 'wallet') await walletMove(t, customer.id, -amt, 'payment', qt.title + (transfers.length ? ' with airport rides' : ''), o.id);
     for (const x of transfers) {
       const com = r2(x.price * num(SETTINGS.commission.rides)); const ref0 = 'SR' + (482000 + o.id);
-      const c = await t.one(`INSERT INTO orders(service,customer_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,profit)
-        VALUES('rides',$1,$2,'requested',$3,$4,$5,$6,$7,$8,true,$9,$6) RETURNING id`, [customer.id, req.user.role !== 'customer' ? req.user.id : null, x.dir === 'to_airport' ? 'Airport ride to BIA' : 'Airport ride from BIA', `${x.from} → ${x.to} · ${slTime(x.at)}`, x.price, com, x.price - com, pay,
-        { type: x.vehicle === 'van' ? 'Van' : 'Car', vehicle: x.vehicle, from: x.from, to: x.to, when: 'later', scheduled_at: x.at, km: x.km, min: x.min, route: x.route, pickup: x.pickup, drop: x.drop, transfer_for: o.id, flight_ref: ref0, flight: x.flight, lines: [[`Airport ride, pre-booked with ${ref0}`, x.price]] }]);
+      const c = await t.one(`INSERT INTO orders(service,customer_id,booked_by,status,title,sub,amount,commission,driver_pay,pay_method,paid,details,profit,country,currency,fx,pay_currency,pay_amount)
+        VALUES('rides',$1,$2,'requested',$3,$4,$5,$6,$7,$8,true,$9,$6,$10,$11,$12,$13,$14) RETURNING id`, [customer.id, req.user.role !== 'customer' ? req.user.id : null, x.dir === 'to_airport' ? `Airport ride to ${x.airport}` : `Airport ride from ${x.airport}`, `${x.from} → ${x.to} · ${localTime(x.at, M)}`, x.price, com, x.price - com, pay,
+        { type: x.vehicle === 'van' ? 'Van' : 'Car', vehicle: x.vehicle, from: x.from, to: x.to, when: 'later', scheduled_at: x.at, km: x.km, min: x.min, route: x.route, pickup: x.pickup, drop: x.drop, transfer_for: o.id, flight_ref: ref0, flight: x.flight, lines: [[`Airport ride, pre-booked with ${ref0}`, x.price]] }, M.cc, M.cur, M.toLKR, payCur, pay === 'abroad' ? +convert(x.price, M.cur, payCur).toFixed(2) : x.price]);
       await t.q('UPDATE orders SET ref=$1 WHERE id=$2', ['SR' + (482000 + c.id), c.id]);
-      await event(t, c.id, 'requested', `Pre-booked with flight ${ref0} for ${slTime(x.at)}`, req.user.role);
+      await event(t, c.id, 'requested', `Pre-booked with flight ${ref0} for ${localTime(x.at, M)}`, req.user.role);
       childIds.push(c.id);
     }
     if (childIds.length) await t.q("UPDATE orders SET details = details || jsonb_build_object('transfer_ids', $1::jsonb) WHERE id=$2", [JSON.stringify(childIds), o.id]);
@@ -343,8 +381,10 @@ app.post('/api/orders', auth('customer', 'agent', 'admin'), wrap(async (req, res
       const others = await t.q("UPDATE rx_requests SET status='closed', updated_at=now() WHERE prescription_id=$1 AND id<>$2 AND status IN ('new','quoted') RETURNING partner_id", [rq.prescription_id, qt.details.request_id]);
       for (const x of others) io.to('partner:' + x.partner_id).emit('rx', { closed: true });
     }
-    await t.q('UPDATE users SET points = points + $1 WHERE id=$2', [Math.floor(amt / 100), customer.id]);
+    await t.q('UPDATE users SET points = points + $1 WHERE id=$2', [Math.floor(amt * M.toLKR / 100), customer.id]);
     await event(t, o.id, status, req.user.role !== 'customer' ? 'Booked by ' + req.user.name : 'Placed in the app', req.user.role);
+    if (pay === 'abroad') await event(t, o.id, status, `Paid from abroad by card: ${payCur} ${payAmt.toFixed(2)} (${money(amt, M)})`, 'system');
+    if (recipient) await event(t, o.id, status, `For ${recipient.name} (${recipient.relation}). Updates sent by SMS to ${recipient.phone || 'their phone'}.`, 'system');
     return o.id;
   });
   for (const c of childIds) emitOrder(await getOrder(c), true);
@@ -387,8 +427,9 @@ app.post('/api/orders/:id/cancel', auth('customer'), wrap(async (req, res) => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 AND customer_id=$2 FOR UPDATE', [id, req.user.id]); if (!o) fail(404, 'Order not found');
     if (o.status !== C.FLOWS[o.service][0]) fail(400, 'This order can no longer be cancelled in the app. Chat with support.');
     await t.q("UPDATE orders SET status='cancelled', updated_at=now() WHERE id=$1", [id]);
-    if (o.paid && o.pay_method !== 'cash') await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id);
-    await event(t, id, 'cancelled', o.paid && o.pay_method !== 'cash' ? 'Cancelled by customer. Refund sent to the wallet.' : 'Cancelled by customer', 'customer');
+    const toWallet = o.paid && o.pay_method !== 'cash' && o.country === 'LK';
+    if (toWallet) await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id);
+    await event(t, id, 'cancelled', toWallet ? 'Cancelled by customer. Refund sent to the wallet.' : o.paid && o.pay_method !== 'cash' ? `Cancelled by customer. Refund sent back to the ${C.PAY_LABEL[o.pay_method] || 'card'}.` : 'Cancelled by customer', 'customer');
     await cancelTransfers(t, o, 'customer');
   });
   await emitTransfers(id);
@@ -405,7 +446,8 @@ async function rxDetail(id) {
 app.get('/api/family', auth('customer'), wrap(async (req, res) => res.json(await db.q('SELECT * FROM family WHERE customer_id=$1 ORDER BY id', [req.user.id]))));
 app.post('/api/family', auth('customer'), wrap(async (req, res) => {
   const name = clean(req.body.name, 60); if (!name) fail(400, 'Enter a name');
-  res.json(await db.one('INSERT INTO family(customer_id,name,relation,address) VALUES($1,$2,$3,$4) RETURNING *', [req.user.id, name, clean(req.body.relation, 30) || 'Family', clean(req.body.address, 80) || 'Colombo 03, Galle Road']));
+  const cc = C.COUNTRIES[req.body.country] ? req.body.country : 'LK';
+  res.json(await db.one('INSERT INTO family(customer_id,name,relation,address,country,phone) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [req.user.id, name, clean(req.body.relation, 30) || 'Family', clean(req.body.address, 80) || C.COUNTRIES[cc].home, cc, clean(req.body.phone, 20) || null]));
 }));
 app.get('/api/reminders', auth('customer'), wrap(async (req, res) => res.json(await db.q("SELECT r.*, (r.due_on - (now() AT TIME ZONE 'Asia/Colombo')::date) AS days_left FROM reminders r WHERE customer_id=$1 AND NOT done ORDER BY due_on", [req.user.id]))));
 app.post('/api/reminders', auth('customer'), wrap(async (req, res) => {
@@ -562,7 +604,7 @@ app.post('/api/driver/location', auth('driver'), wrap(async (req, res) => {
   pingFleet(); res.json({ ok: true });
 }));
 app.get('/api/driver/jobs', auth('driver'), wrap(async (req, res) => {
-  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready')) OR (o.service='pharmacy' AND o.status IN ('paid','packing','ready'))) ORDER BY o.priority DESC, o.id`);
+  const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND o.country=$1 AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready')) OR (o.service='pharmacy' AND o.status IN ('paid','packing','ready'))) ORDER BY o.priority DESC, o.id`, [req.user.country || 'LK']);
   const mine = await db.q(ORDER_SQL + " WHERE o.driver_id=$1 AND o.status NOT IN ('completed','delivered','cancelled','rejected') ORDER BY o.id", [req.user.id]);
   await closeStaleBids();
   const bids = await db.q("SELECT id, order_id, ask, counter, status FROM pay_bids WHERE driver_id=$1 AND created_at > now() - interval '2 hours' ORDER BY id DESC", [req.user.id]);
@@ -572,6 +614,7 @@ app.post('/api/driver/jobs/:id/accept', auth('driver'), wrap(async (req, res) =>
   const id = parseInt(req.params.id);
   await db.tx(async t => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'Another driver took this job');
+    if (o.country !== (req.user.country || 'LK')) fail(400, 'This job is in another country');
     const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
     await t.q("UPDATE orders SET driver_id=$1, status=$2, priority=false, details = details - 'pickup_route', updated_at=now() WHERE id=$3", [req.user.id, next, id]);
     await event(t, id, next, `${req.user.name} accepted${req.user.plate ? ' · ' + req.user.plate : ''}`, req.user.name);
@@ -600,20 +643,23 @@ app.get('/api/driver/earnings', auth('driver'), wrap(async (req, res) => {
 // ---------- admin ----------
 const staff = auth('admin', 'agent');
 app.get('/api/admin/stats', staff, wrap(async (req, res) => {
-  const byService = await db.q(`SELECT service, COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '30 days' GROUP BY service ORDER BY gmv DESC`);
-  const daily = await db.q(`SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`);
-  const today = await db.one(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > date_trunc('day', now())`);
+  // All totals in LKR: each order's amount times its fx (LKR per unit of its currency).
+  const byCountry = await db.q(`SELECT country, currency, COUNT(*)::int AS orders, COALESCE(SUM(amount),0) AS gmv_local, COALESCE(SUM(amount*fx),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)*fx),0) AS revenue, COUNT(*) FILTER (WHERE pay_method='abroad')::int AS from_abroad FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '30 days' GROUP BY country, currency ORDER BY gmv DESC`);
+  const byService = await db.q(`SELECT service, COUNT(*)::int AS orders, COALESCE(SUM(amount*fx),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)*fx),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '30 days' GROUP BY service ORDER BY gmv DESC`);
+  const daily = await db.q(`SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, COUNT(*)::int AS orders, COALESCE(SUM(amount*fx),0) AS gmv FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`);
+  const today = await db.one(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(amount*fx),0) AS gmv, COALESCE(SUM(COALESCE(profit, commission)*fx),0) AS revenue FROM orders WHERE status NOT IN ('cancelled','rejected') AND created_at > date_trunc('day', now())`);
   const losses = await db.one(`SELECT COUNT(*)::int AS n FROM orders WHERE status NOT IN ('cancelled','rejected') AND profit < 0 AND created_at > now() - interval '30 days'`);
   await closeStaleBids(); const bids = await db.one(`SELECT COUNT(*)::int AS n FROM pay_bids WHERE status='pending'`);
   const live = await db.one(`SELECT COUNT(*)::int AS n FROM orders WHERE status NOT IN ('completed','delivered','returned','cancelled','rejected')`);
   const drivers = await db.one(`SELECT COUNT(*) FILTER (WHERE online)::int AS online, COUNT(*)::int AS total FROM users WHERE role='driver'`);
   const customers = await db.one(`SELECT COUNT(*)::int AS n FROM users WHERE role='customer'`);
   const cancels = await db.one(`SELECT COUNT(*)::int AS n FROM order_events WHERE note LIKE 'Driver cancelled%' AND created_at > now() - interval '30 days'`);
-  res.json({ byService: byService.map(x => ({ ...x, gmv: num(x.gmv), revenue: num(x.revenue) })), daily: daily.map(x => ({ ...x, gmv: num(x.gmv) })), today: { ...today, gmv: num(today.gmv), revenue: num(today.revenue) }, live: live.n, drivers, customers: customers.n, driver_cancels: cancels.n, losses: losses.n, bids_pending: bids.n });
+  res.json({ byCountry: byCountry.map(x => ({ ...x, gmv_local: num(x.gmv_local), gmv: num(x.gmv), revenue: num(x.revenue), name: (C.COUNTRIES[x.country] || {}).n, flag: (C.COUNTRIES[x.country] || {}).flag })), byService: byService.map(x => ({ ...x, gmv: num(x.gmv), revenue: num(x.revenue) })), daily: daily.map(x => ({ ...x, gmv: num(x.gmv) })), today: { ...today, gmv: num(today.gmv), revenue: num(today.revenue) }, live: live.n, drivers, customers: customers.n, driver_cancels: cancels.n, losses: losses.n, bids_pending: bids.n });
 }));
 app.get('/api/admin/orders', staff, wrap(async (req, res) => {
   const w = []; const p = [];
   if (req.query.service) { p.push(req.query.service); w.push('o.service=$' + p.length); }
+  if (req.query.country) { p.push(req.query.country); w.push('o.country=$' + p.length); }
   if (req.query.state === 'live') w.push("o.status NOT IN ('completed','delivered','returned','cancelled','rejected')");
   if (req.query.q) { p.push('%' + req.query.q + '%'); w.push(`(o.ref ILIKE $${p.length} OR c.name ILIKE $${p.length} OR c.phone ILIKE $${p.length} OR o.title ILIKE $${p.length})`); }
   res.json((await db.q(ORDER_SQL + (w.length ? ' WHERE ' + w.join(' AND ') : '') + ' ORDER BY o.id DESC LIMIT 150', p)).map(o => shape(o)));
@@ -624,8 +670,8 @@ app.post('/api/admin/orders/:id/refund', staff, wrap(async (req, res) => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o) fail(404, 'Order not found');
     if (['cancelled', 'rejected'].includes(o.status)) fail(400, 'Already cancelled');
     await t.q("UPDATE orders SET status='cancelled', updated_at=now() WHERE id=$1", [id]);
-    if (o.paid && o.pay_method !== 'cash') await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id);
-    await event(t, id, 'cancelled', `Cancelled and refunded by ${req.user.name}`, req.user.name);
+    if (o.paid && o.pay_method !== 'cash' && o.country === 'LK') await walletMove(t, o.customer_id, num(o.amount), 'refund', 'Refund: ' + o.title, id);
+    await event(t, id, 'cancelled', `Cancelled and refunded by ${req.user.name}${o.country !== 'LK' && o.paid && o.pay_method !== 'cash' ? ` to the ${C.PAY_LABEL[o.pay_method] || 'card'}` : ''}`, req.user.name);
     await cancelTransfers(t, o, req.user.name);
   });
   await emitTransfers(id);
@@ -654,7 +700,7 @@ app.patch('/api/admin/users/:id', auth('admin'), wrap(async (req, res) => { awai
 const ACTIVE_SQL = "o.status NOT IN ('completed','delivered','returned','cancelled','rejected') AND NOT (o.status='accepted' AND o.details ? 'scheduled_at' AND (o.details->>'scheduled_at')::timestamptz > now() + interval '90 minutes')";
 function vehicleFits(o, v) { const d = o.details || {}; if (o.service === 'rides') return (d.vehicle || 'car') === v || (d.vehicle === 'car' && v === 'van'); return ['bike', 'tuk', 'car'].includes(v); }
 async function fleetData() {
-  const drivers = await db.q(`SELECT u.id, u.name, u.phone, u.vehicle, u.plate, u.online, u.lat, u.lng, u.loc_at, u.sim, u.active, COALESCE(hh.h,0) AS hours_today,
+  const drivers = await db.q(`SELECT u.id, u.name, u.phone, u.country, u.vehicle, u.plate, u.online, u.lat, u.lng, u.loc_at, u.sim, u.active, COALESCE(hh.h,0) AS hours_today,
     (SELECT COUNT(*)::int FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered') AND o.updated_at > ${DAY0}) AS trips_today,
     (SELECT COALESCE(SUM(driver_pay),0) FROM orders o WHERE o.driver_id=u.id AND o.status IN ('completed','delivered') AND o.updated_at > ${DAY0}) AS earned_today
     FROM users u LEFT JOIN (${HOURS_SQL}) hh ON hh.driver_id=u.id WHERE u.role='driver' AND u.active ORDER BY u.id`);
@@ -664,10 +710,11 @@ async function fleetData() {
     return { ...d, hours_today: +Number(d.hours_today).toFixed(2), earned_today: num(d.earned_today), status: st, tired: Number(d.hours_today) >= max, job: job ? { id: job.id, ref: job.ref, service: job.service, status: job.status, status_label: C.STATUS_LABEL[job.status], title: job.title, pickup: job.details.pickup, drop: job.details.drop } : null }; });
   const pool = await db.q(ORDER_SQL + ` WHERE o.driver_id IS NULL AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service='food' AND o.status IN ('accepted','preparing','ready')) OR (o.service='pharmacy' AND o.status IN ('paid','packing','ready'))) ORDER BY o.priority DESC, o.id`);
   const free = D.filter(d => d.status === 'available' && d.lat != null);
-  const requests = pool.map(o => { const p = (o.details || {}).pickup || C.geocode(o.sub);
-    const near = free.map(d => { const k = C.km(p, d); return { driver_id: d.id, name: d.name, vehicle: d.vehicle, plate: d.plate, km: +k.toFixed(1), eta: Math.round(k / 22 * 60) + 2, fits: vehicleFits(o, d.vehicle), tired: d.tired }; })
+  // Only drivers in the same country, within 40 km of the pickup, are offered a job.
+  const requests = pool.map(o => { const p = (o.details || {}).pickup || C.geocode(o.sub, o.country);
+    const near = free.filter(d => d.country === o.country && C.km(p, d) <= 40).map(d => { const k = C.km(p, d); return { driver_id: d.id, name: d.name, vehicle: d.vehicle, plate: d.plate, km: +k.toFixed(1), eta: Math.round(k / 22 * 60) + 2, fits: vehicleFits(o, d.vehicle), tired: d.tired }; })
       .sort((a, b) => (b.fits - a.fits) || (a.tired - b.tired) || (a.km - b.km)).slice(0, 3);
-    return { id: o.id, ref: o.ref, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, scheduled_at: (o.details || {}).scheduled_at || null, flight_ref: (o.details || {}).flight_ref || null, driver_pay: num(o.driver_pay), profit: profitNow(o), trip_km: (o.details || {}).km || null, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
+    return { id: o.id, ref: o.ref, country: o.country, currency: o.currency, service: o.service, status: o.status, status_label: C.STATUS_LABEL[o.status], title: o.title, sub: o.sub, customer_name: o.customer_name, priority: o.priority, created_at: o.created_at, scheduled_at: (o.details || {}).scheduled_at || null, flight_ref: (o.details || {}).flight_ref || null, driver_pay: num(o.driver_pay), profit: profitNow(o), trip_km: (o.details || {}).km || null, pickup: p, drop: (o.details || {}).drop, needs: o.service === 'rides' ? (o.details.vehicle || 'car') : 'bike, tuk or car', nearest: near };
   });
   return { drivers: D, requests, max_hours: max, updated: new Date().toISOString() };
 }
@@ -689,7 +736,7 @@ app.put('/api/admin/settings', auth('admin'), wrap(async (req, res) => {
   if (b.commission) { const c = {}; for (const k of Object.keys(C.FLOWS)) c[k] = Math.min(0.5, Math.max(0, num(b.commission[k] ?? SETTINGS.commission[k]))); await db.q("INSERT INTO settings(key,value) VALUES('commission',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(c)]); }
   if (b.fees) { const f = { ...SETTINGS.fees }; for (const k of Object.keys(f)) if (b.fees[k] !== undefined) f[k] = Math.max(0, num(b.fees[k])); await db.q("INSERT INTO settings(key,value) VALUES('fees',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(f)]); }
   if (b.rx_valid_days !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('rx_valid_days',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.min(180, Math.max(1, parseInt(b.rx_valid_days) || 30)))]);
-  for (const key of ['delivery_pricing', 'small_order', 'negotiation', 'dispatch', 'airport', 'ride_pricing']) if (b[key]) { const v = { ...SETTINGS[key] }; for (const k of Object.keys(v)) if (b[key][k] !== undefined && b[key][k] !== '') v[k] = Math.max(0, num(b[key][k])); if (key === 'delivery_pricing') { v.rider_share = Math.min(1, v.rider_share); v.road_factor = Math.max(1, v.road_factor); } if (key === 'negotiation') { v.max_multiple = Math.max(1.1, v.max_multiple); v.ttl_min = Math.max(1, v.ttl_min); v.auto_pct = Math.min(1, v.auto_pct); } await db.q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2', [key, JSON.stringify(v)]); }
+  for (const key of ['delivery_pricing', 'small_order', 'negotiation', 'dispatch', 'airport', 'ride_pricing', 'fx', 'market_scale', 'markets_on']) if (b[key]) { const v = { ...SETTINGS[key] }; for (const k of Object.keys(v)) if (b[key][k] !== undefined && b[key][k] !== '') v[k] = Math.max(0, num(b[key][k])); if (key === 'delivery_pricing') { v.rider_share = Math.min(1, v.rider_share); v.road_factor = Math.max(1, v.road_factor); } if (key === 'negotiation') { v.max_multiple = Math.max(1.1, v.max_multiple); v.ttl_min = Math.max(1, v.ttl_min); v.auto_pct = Math.min(1, v.auto_pct); } await db.q('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2', [key, JSON.stringify(v)]); }
   if (b.pass_price !== undefined) await db.q("INSERT INTO settings(key,value) VALUES('pass_price',$1) ON CONFLICT (key) DO UPDATE SET value=$1", [JSON.stringify(Math.max(0, num(b.pass_price)))]);
   await loadSettings(); io.emit('catalog'); res.json(SETTINGS);
 }));
@@ -781,6 +828,7 @@ async function giveJob(id, driverId, pay, note, actor) {
   await db.tx(async t => {
     const o = await t.one('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [id]); if (!o || !inPool(o)) fail(409, 'This job already has a driver');
     const d = await t.one("SELECT * FROM users WHERE id=$1 AND role='driver' AND active", [driverId]); if (!d) fail(404, 'Driver not found');
+    if (d.country !== o.country) fail(400, `${d.name} works in another country`);
     if (!d.online) fail(400, `${d.name} is offline`);
     const busy = await t.one(`SELECT id FROM orders o WHERE driver_id=$1 AND ${ACTIVE_SQL} LIMIT 1`, [d.id]); if (busy) fail(400, `${d.name} is already on a job`);
     const next = C.SHOP.includes(o.service) ? o.status : 'accepted';
@@ -818,10 +866,10 @@ app.post('/api/driver/bids/:id/respond', auth('driver'), wrap(async (req, res) =
 }));
 app.get('/api/admin/bids', auth('admin', 'agent'), wrap(async (req, res) => {
   await closeStaleBids();
-  const rows = await db.q(`SELECT b.*, u.name AS driver_name, u.vehicle, u.plate, u.lat, u.lng, o.ref, o.service, o.title, o.sub, o.amount, o.commission, o.profit, o.driver_pay AS current_pay, o.details
+  const rows = await db.q(`SELECT b.*, u.name AS driver_name, u.vehicle, u.plate, u.lat, u.lng, o.country, o.currency, o.ref, o.service, o.title, o.sub, o.amount, o.commission, o.profit, o.driver_pay AS current_pay, o.details
     FROM pay_bids b JOIN users u ON u.id=b.driver_id JOIN orders o ON o.id=b.order_id WHERE b.status='pending' OR b.updated_at > now() - interval '30 minutes' ORDER BY (b.status='pending') DESC, b.id DESC LIMIT 40`);
   res.json(rows.map(b => { const prof = b.profit === null ? num(b.commission) : num(b.profit); const k = C.km({ lat: b.lat, lng: b.lng }, (b.details || {}).pickup);
-    return { id: b.id, order_id: b.order_id, ref: b.ref, service: b.service, title: b.title, sub: b.sub, driver_id: b.driver_id, driver_name: b.driver_name, vehicle: b.vehicle, plate: b.plate, offered: num(b.offered), ask: num(b.ask), counter: b.counter === null ? null : num(b.counter), reason: b.reason, status: b.status, decided_by: b.decided_by, created_at: b.created_at, amount: num(b.amount), profit_now: prof, profit_if_accepted: prof - (num(b.ask) - num(b.current_pay)), km_to_pickup: k == null ? null : +k.toFixed(1), trip_km: (b.details || {}).km || null }; }));
+    return { id: b.id, order_id: b.order_id, country: b.country, currency: b.currency, ref: b.ref, service: b.service, title: b.title, sub: b.sub, driver_id: b.driver_id, driver_name: b.driver_name, vehicle: b.vehicle, plate: b.plate, offered: num(b.offered), ask: num(b.ask), counter: b.counter === null ? null : num(b.counter), reason: b.reason, status: b.status, decided_by: b.decided_by, created_at: b.created_at, amount: num(b.amount), profit_now: prof, profit_if_accepted: prof - (num(b.ask) - num(b.current_pay)), km_to_pickup: k == null ? null : +k.toFixed(1), trip_km: (b.details || {}).km || null }; }));
 }));
 app.post('/api/admin/bids/:id/decide', auth('admin', 'agent'), wrap(async (req, res) => {
   const b = await db.one("SELECT * FROM pay_bids WHERE id=$1 AND status='pending'", [req.params.id]); if (!b) fail(404, 'This request is already decided');
@@ -859,7 +907,7 @@ async function simTick() {
     if (Math.random() < 0.35) {
       const waiting = await db.one(`SELECT o.* FROM orders o WHERE o.driver_id IS NULL AND o.created_at < now() - interval '20 seconds' AND ((o.service='rides' AND o.status='requested') OR (o.service='delivery' AND o.status='placed') OR (o.service IN ('food','pharmacy') AND o.status NOT IN ('placed','picked_up','delivered','cancelled','rejected'))) AND NOT EXISTS (SELECT 1 FROM pay_bids b WHERE b.order_id=o.id) ORDER BY o.id LIMIT 1`);
       const busyIds = (await db.q(`SELECT driver_id FROM orders o WHERE driver_id IS NOT NULL AND ${ACTIVE_SQL}`)).map(x => x.driver_id);
-      const free = sims.filter(d => !busyIds.includes(d.id));
+      const free = waiting ? sims.filter(d => !busyIds.includes(d.id) && d.country === waiting.country && (C.km(d, (waiting.details || {}).pickup) ?? 99) <= 40) : [];
       if (waiting && free.length && inPool(waiting)) {
         const near = free.map(d => ({ d, k: C.km(d, (waiting.details || {}).pickup) ?? 99 })).sort((a, b) => a.k - b.k)[0].d;
         const offered = num(waiting.driver_pay); const ask = Math.round(offered * (1.3 + Math.random() * 0.2) / 10) * 10;
@@ -888,7 +936,6 @@ async function simTick() {
           }
         } else if (o.service === 'rides' && o.status === 'arrived') { try { await doStatus(o.id, 'on_trip', d); } catch (e) {} }
       }
-      lat = Math.min(9.9, Math.max(5.9, lat)); lng = Math.min(81.9, Math.max(79.5, lng));
       await db.q('UPDATE users SET lat=$1, lng=$2, loc_at=now() WHERE id=$3', [lat, lng, d.id]);
       if (o) await trackPos(d.id, lat, lng);
     }
