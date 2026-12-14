@@ -187,8 +187,8 @@ async function quoteIn(service, b, user, strict, M) {
       details: { from, to, date: b.date, pax, airline: a.c, airline_name: a.n, dep: a.d, trip: ret ? 'return' : 'one_way', ret: ret ? b.ret : null, ret_dep: ret ? a.r : null, hours: hrs, address: addr, addons: b.addons || {}, transfers } };
   }
   if (service === 'hotels') {
-    const room = await db.one("SELECT i.*, p.name AS pname, p.city, p.active, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.id=$1 AND i.kind='room'", [b.item_id]);
-    if (!room || !room.active || !room.available) fail(400, 'This room is not available');
+    const room = await db.one("SELECT i.*, p.name AS pname, p.city, p.active, p.country, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.id=$1 AND i.kind='room'", [b.item_id]);
+    if (!room || !room.active || !room.available || (room.country || 'LK') !== M.cc) fail(400, 'This room is not available');
     const n = days(b.in, b.out); const amt = num(room.price) * n;
     return { partner_id: room.partner_id, lines: [[`${room.name} × ${n} night${n > 1 ? 's' : ''}`, amt], ['Taxes and service charge', 0]], title: `${room.pname}, ${room.city}`, sub: `${room.name} · ${dd(b.in)} to ${dd(b.out)} · ${n} night${n > 1 ? 's' : ''}`, commission: r2(amt * num(room.pcom ?? com.hotels)), details: { in: b.in, out: b.out, nights: n, guests: parseInt(b.guests) || 2, room: room.name, item_id: room.id } };
   }
@@ -218,15 +218,16 @@ async function quoteIn(service, b, user, strict, M) {
     return { partner_id: pk.partner_id, lines: [[`Deposit, 25% of ${total.toLocaleString('en-US')}`, dep]], label: 'Deposit', title: `${pk.pname} · ${occ}`, sub: `${g} guests · ${st[0]} · ${dd(b.date)} · ${clean(b.venue, 40)}`, commission: r2(total * num(pk.pcom ?? com.catering)), details: { occ, guests: g, style: st[0], per_plate: pp, total, deposit: dep, balance: total - dep, date: b.date, venue: clean(b.venue, 60) } };
   }
   if (service === 'rentals') {
-    const v = await db.one("SELECT i.*, p.name AS pname, p.active, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.id=$1 AND i.kind='vehicle'", [b.item_id]);
-    if (!v || !v.active || !v.available) fail(400, 'This vehicle is not available');
+    const v = await db.one("SELECT i.*, p.name AS pname, p.active, p.country, p.commission AS pcom FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.id=$1 AND i.kind='vehicle'", [b.item_id]);
+    if (!v || !v.active || !v.available || (v.country || 'LK') !== M.cc) fail(400, 'This vehicle is not available');
     const drv = b.mode === 'driver'; if (drv && v.meta && v.meta.self) fail(400, 'This vehicle is self-drive only');
-    if (strict && !drv && !(b.docs && b.docs.licence && b.docs.idp && b.docs.aa)) fail(400, 'Upload your licence, International Driving Permit and AA Ceylon permit, or book with a driver');
+    const need = (C.COUNTRIES[M.cc].rentDocs || []).filter(([k]) => M.cc === 'LK' || k === 'licence');
+    if (strict && !drv && !need.every(([k]) => b.docs && b.docs[k])) fail(400, M.cc === 'LK' ? 'Upload your licence, International Driving Permit and AA Ceylon permit, or book with a driver' : 'Upload your driving licence, or book with a driver');
     const n = days(b.from, b.to); const lines = [[`${v.name} × ${n} day${n > 1 ? 's' : ''}`, num(v.price) * n]];
-    if (drv) lines.push([`Driver × ${n} day${n > 1 ? 's' : ''}`, C.DRIVER_DAY * n]);
-    if (!drv && b.cdw) lines.push(['Damage waiver', C.CDW_DAY * n]);
+    if (drv) lines.push([`Driver × ${n} day${n > 1 ? 's' : ''}`, L(C.DRIVER_DAY) * n]);
+    if (!drv && b.cdw) lines.push(['Damage waiver', L(C.CDW_DAY) * n]);
     const amt = lines.reduce((s, l) => s + l[1], 0);
-    return { partner_id: v.partner_id, lines, title: `${v.name} ${drv ? 'with driver' : 'self-drive'}`, sub: `${dd(b.from)} to ${dd(b.to)} · ${clean(b.loc, 50)}`, commission: r2(amt * num(v.pcom ?? com.rentals)), details: { mode: drv ? 'driver' : 'self', from: b.from, to: b.to, loc: clean(b.loc, 60), days: n, vehicle: v.name, item_id: v.id, deposit_hold: drv ? 0 : 25000, docs: drv ? null : b.docs } };
+    return { partner_id: v.partner_id, lines, title: `${v.name} ${drv ? 'with driver' : 'self-drive'}`, sub: `${dd(b.from)} to ${dd(b.to)} · ${clean(b.loc, 50)}`, commission: r2(amt * num(v.pcom ?? com.rentals)), details: { mode: drv ? 'driver' : 'self', from: b.from, to: b.to, loc: clean(b.loc, 60), days: n, vehicle: v.name, item_id: v.id, deposit_hold: drv ? 0 : L(25000), docs: drv ? null : b.docs } };
   }
   if (service === 'delivery') {
     const sz = C.SIZES[parseInt(b.size)] || C.SIZES[1]; const sp = C.SPEEDS[parseInt(b.speed)] || C.SPEEDS[1];

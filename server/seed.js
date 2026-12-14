@@ -45,30 +45,72 @@ const ABROAD = {
     restaurants: [
       ['Lahori Karahi House', 'Lahore', 'Gulberg, Lahore', 'Karahi', '30–40 min', 4.7, true, 22, [['Chicken karahi, half', 1650], ['Mutton karahi, half', 2900], ['Garlic naan', 120], ['Sweet lassi', 250]]],
       ['Nihari Corner', 'Lahore', 'Anarkali, Lahore', 'Nihari and paye', '25–35 min', 4.6, true, 31, [['Beef nihari', 850], ['Paye', 900], ['Khamiri roti', 60], ['Kheer', 300]]],
-      ['Karachi Biryani Point', 'Karachi', 'Saddar, Karachi', 'Biryani', '25–35 min', 4.5, false, 12, [['Chicken biryani', 550], ['Beef biryani', 650], ['Raita', 80], ['Zarda', 250]]]
+      ['Karachi Biryani Point', 'Karachi', 'Saddar, Karachi', 'Biryani', '25–35 min', 4.5, false, 12, [['Chicken biryani', 550], ['Beef biryani', 650], ['Raita', 80], ['Zarda', 250]]],
+      ['Lahore Chai Khana', 'Lahore', 'DHA, Lahore', 'Breakfast and chai', '15–25 min', 4.4, false, 52, [['Halwa puri', 450], ['Chana with kulcha', 350], ['Aloo paratha', 220], ['Doodh patti', 120]]],
+      ['Burns Road Kebab Co', 'Karachi', 'Gulshan-e-Iqbal, Karachi', 'BBQ', '30–40 min', 4.5, false, 40, [['Chicken tikka', 550], ['Seekh kebab (4)', 700], ['Bun kebab', 250], ['Rabri', 300]]],
+      ['Margalla Pulao House', 'Islamabad', 'Blue Area, Islamabad', 'Pulao kebab', '25–35 min', 4.6, true, 15, [['Pulao kebab, single', 650], ['Chapli kebab', 380], ['Shami kebab (2)', 260], ['Kheer', 220]]]
     ],
-    pharmacies: [['Shifa Care Pharmacy', 'Lahore', 'Model Town, Lahore', 4.7, 'DRAP L-2023-114', 'Open 24 hours'], ['Al-Noor Pharmacy', 'Karachi', 'Clifton, Karachi', 4.6, 'DRAP K-2022-208', '9 am to 11 pm']],
+    hotels: [
+      ['Walled City Haveli', 'Lahore', 'fort', 18000, 4.7, 'Old Lahore, near the Badshahi Mosque', ['Rooftop dining', 'Breakfast', 'Guided walk']],
+      ['Gulberg Grand Suites', 'Lahore', 'city', 22000, 4.5, 'Near MM Alam Road', ['Breakfast', 'Free Wi-Fi', 'Parking']],
+      ['Clifton Sea View Hotel', 'Karachi', 'sea', 26000, 4.4, 'Near Sea View beach', ['Sea view', 'Gym', 'Breakfast']],
+      ['Margalla Hills Lodge', 'Islamabad', 'hill', 24000, 4.6, 'At the foot of the Margalla Hills', ['Breakfast', 'Hiking guide', 'Parking']]
+    ],
+    rentals: [
+      ['Lahore Car Rentals', 'Lahore', 'Lahore airport (LHE)', 4.6, [['Suzuki Alto', 6000, 'Hatchback · 4 seats', false], ['Toyota Corolla', 11000, 'Sedan · 4 seats', false], ['Toyota Hiace', 18000, 'Van · 12 seats', false]]],
+      ['Karachi Rent-a-Car', 'Karachi', 'Clifton, Karachi', 4.4, [['Suzuki Cultus', 7000, 'Hatchback · 4 seats', false], ['Honda Civic', 13000, 'Sedan · 4 seats', false]]],
+      ['Capital Drive', 'Islamabad', 'Blue Area, Islamabad', 4.5, [['Honda City', 10000, 'Sedan · 4 seats', false], ['Toyota Fortuner', 22000, 'SUV · 7 seats', false]]]
+    ],
+    pharmacies: [['Shifa Care Pharmacy', 'Lahore', 'Model Town, Lahore', 4.7, 'DRAP L-2023-114', 'Open 24 hours'], ['Al-Noor Pharmacy', 'Karachi', 'Clifton, Karachi', 4.6, 'DRAP K-2022-208', '9 am to 11 pm'], ['Capital Care Pharmacy', 'Islamabad', 'F-7, Islamabad', 4.6, 'DRAP I-2024-031', '8 am to midnight']],
     products: [['Amlodipine 5 mg, 30 tablets', 450, true], ['Metformin 500 mg, 60 tablets', 380, true], ['Losartan 50 mg, 30 tablets', 620, true], ['Amoxicillin 500 mg, 15 capsules', 600, true], ['Paracetamol 500 mg, 20 tablets', 90], ['ORS sachets, pack of 10', 250], ['Vitamin C 1000 mg, 30 tablets', 850], ['Digital thermometer', 650], ['Baby diapers, 40 pack', 2400]],
-    caterers: [['Shaadi Feast Caterers', 'Lahore', 2200, 4.8, ['Waiters', 'Live BBQ station', 'Tent and crockery']]],
-    drivers: [['+923001110001', 'Imran Ali', 'bike', 'LEB-4417', 31.5150, 74.3440, false], ['+923002220001', 'Usman Tariq', 'car', 'LEA-2290', 31.5230, 74.3520, true], ['+923002220002', 'Bilal Ahmed', 'bike', 'LEC-7781', 31.4880, 74.3300, true], ['+923002220003', 'Zeeshan Haider', 'tuk', 'LRR-1120', 31.5600, 74.3150, true], ['+923002220004', 'Faraz Khan', 'car', 'KHI-5532', 24.8150, 67.0350, true], ['+923002220005', 'Kamran Shah', 'bike', 'KHB-8873', 24.8600, 67.0300, true]] },
+    caterers: [['Shaadi Feast Caterers', 'Lahore', 2200, 4.8, ['Waiters', 'Live BBQ station', 'Tent and crockery']], ['Karachi Dawat Caterers', 'Karachi', 1900, 4.6, ['Waiters', 'Biryani in deg', 'Crockery']], ['Margalla Events Kitchen', 'Islamabad', 2600, 4.7, ['Service staff', 'Live tandoor', 'Dessert counter']]],
+    drivers: [['+923001110001', 'Imran Ali', 'bike', 'LEB-4417', 31.5150, 74.3440, false], ['+923002220001', 'Usman Tariq', 'car', 'LEA-2290', 31.5230, 74.3520, true], ['+923002220002', 'Bilal Ahmed', 'bike', 'LEC-7781', 31.4880, 74.3300, true], ['+923002220003', 'Zeeshan Haider', 'tuk', 'LRR-1120', 31.5600, 74.3150, true], ['+923002220004', 'Faraz Khan', 'car', 'KHI-5532', 24.8150, 67.0350, true], ['+923002220005', 'Kamran Shah', 'bike', 'KHB-8873', 24.8600, 67.0300, true], ['+923002220006', 'Naveed Iqbal', 'tuk', 'KHR-3381', 24.9170, 67.0960, true], ['+923002220007', 'Hamza Raza', 'car', 'ICT-9921', 33.7120, 73.0610, true], ['+923002220008', 'Adeel Abbasi', 'bike', 'ICT-4410', 33.7210, 73.0560, true]] },
   BD: { cur: 'BDT', fx: 300 / 122, phone: '+88017100',
     restaurants: [
       ['Dhaka Kacchi Ghor', 'Dhaka', 'Dhanmondi, Dhaka', 'Kacchi biryani', '30–45 min', 4.7, true, 18, [['Kacchi biryani', 380], ['Morog polao', 320], ['Borhani', 80], ['Firni', 90]]],
-      ['Bhorta Bari', 'Dhaka', 'Gulshan, Dhaka', 'Bengali home food', '25–35 min', 4.6, true, 27, [['Rice with five bhortas', 260], ['Ilish fry', 650], ['Dal', 60], ['Mishti doi', 120]]]
+      ['Bhorta Bari', 'Dhaka', 'Gulshan, Dhaka', 'Bengali home food', '25–35 min', 4.6, true, 27, [['Rice with five bhortas', 260], ['Ilish fry', 650], ['Dal', 60], ['Mishti doi', 120]]],
+      ['Old Dhaka Tehari Ghor', 'Dhaka', 'Motijheel, Dhaka', 'Old Dhaka', '30–40 min', 4.5, true, 9, [['Beef tehari', 220], ['Chicken roast', 250], ['Bakarkhani (4)', 60], ['Lassi', 80]]],
+      ['Uttara Fuchka Corner', 'Dhaka', 'Uttara, Dhaka', 'Street food', '20–30 min', 4.4, false, 48, [['Fuchka (8)', 80], ['Chotpoti', 70], ['Chicken roll', 120], ['Borhani', 60]]],
+      ['Mezban Bari', 'Chattogram', 'Agrabad, Chattogram', 'Chittagonian mezban', '30–45 min', 4.7, true, 24, [['Mezbani beef', 350], ['Kala bhuna', 380], ['Plain rice', 40], ['Doi', 90]]]
     ],
-    pharmacies: [['Shastho Pharmacy', 'Dhaka', 'Mirpur, Dhaka', 4.6, 'DGDA DH-2022-0912', '8 am to midnight']],
+    hotels: [
+      ['Gulshan Lake Residency', 'Dhaka', 'city', 9500, 4.5, 'Gulshan diplomatic area', ['Breakfast', 'Gym', 'Free Wi-Fi']],
+      ['Banani Boutique Inn', 'Dhaka', 'garden', 7500, 4.4, 'Walk to Banani cafés', ['Breakfast', 'Free Wi-Fi', 'Airport pickup']],
+      ['Agrabad Harbour Hotel', 'Chattogram', 'city', 8000, 4.3, 'Business district, near the port', ['Breakfast', 'Meeting room', 'Parking']],
+      ["Cox's Bazar Sands Resort", "Cox's Bazar", 'sea', 12000, 4.6, 'On the beach', ['Beachfront', 'Pool', 'Breakfast']]
+    ],
+    rentals: [
+      ['Dhaka Car Hire', 'Dhaka', 'Dhaka airport (DAC)', 4.5, [['Toyota Axio', 4500, 'Sedan · 4 seats', false], ['Toyota Noah', 6500, 'Van · 7 seats', false], ['Toyota Hiace', 8000, 'Van · 11 seats', false]]],
+      ['Port City Rentals', 'Chattogram', 'Agrabad, Chattogram', 4.4, [['Toyota Premio', 5000, 'Sedan · 4 seats', false], ['Toyota Noah', 7000, 'Van · 7 seats', false]]]
+    ],
+    pharmacies: [['Shastho Pharmacy', 'Dhaka', 'Mirpur, Dhaka', 4.6, 'DGDA DH-2022-0912', '8 am to midnight'], ['Gulshan Medicine Corner', 'Dhaka', 'Gulshan, Dhaka', 4.7, 'DGDA DH-2024-1120', 'Open 24 hours'], ['Port City Pharmacy', 'Chattogram', 'Agrabad, Chattogram', 4.5, 'DGDA CT-2023-0451', '9 am to 11 pm']],
     products: [['Amlodipine 5 mg, 30 tablets', 120, true], ['Metformin 500 mg, 60 tablets', 180, true], ['Losartan 50 mg, 30 tablets', 240, true], ['Amoxicillin 500 mg, 15 capsules', 210, true], ['Paracetamol 500 mg, 20 tablets', 40], ['ORS sachets, pack of 10', 60], ['Vitamin C 1000 mg, 30 tablets', 320], ['Digital thermometer', 350], ['Baby diapers, 40 pack', 1200]],
-    caterers: [['Biye Bari Caterers', 'Dhaka', 950, 4.7, ['Waiters', 'Kacchi in deg', 'Decorated buffet']]],
-    drivers: [['+8801711100001', 'Rahim Uddin', 'bike', 'DHA-11-2231', 23.7950, 90.4100, true], ['+8801711100002', 'Sohel Rana', 'car', 'DHA-GA-4410', 23.7480, 90.3760, true], ['+8801711100003', 'Jamal Hossain', 'tuk', 'DHA-TH-7712', 23.8200, 90.3680, true]] },
+    caterers: [['Biye Bari Caterers', 'Dhaka', 950, 4.7, ['Waiters', 'Kacchi in deg', 'Decorated buffet']], ['Dhaka Royal Events', 'Dhaka', 1300, 4.8, ['Service staff', 'Stage décor', 'Dessert table']], ['Chatgaiya Mezban Caterers', 'Chattogram', 800, 4.6, ['Mezbani beef', 'Servers', 'Tent']]],
+    drivers: [['+8801711100001', 'Rahim Uddin', 'bike', 'DHA-11-2231', 23.7950, 90.4100, true], ['+8801711100002', 'Sohel Rana', 'car', 'DHA-GA-4410', 23.7480, 90.3760, true], ['+8801711100003', 'Jamal Hossain', 'tuk', 'DHA-TH-7712', 23.8200, 90.3680, true], ['+8801711100004', 'Tanvir Ahmed', 'bike', 'DHA-HA-8890', 23.7930, 90.4060, true], ['+8801711100005', 'Mizanur Rahman', 'car', 'CTG-GA-1121', 22.3270, 91.8130, true], ['+8801711100006', 'Abul Kalam', 'tuk', 'CTG-TH-5512', 22.3300, 91.8100, true]] },
   IN: { cur: 'INR', fx: 300 / 88, phone: '+91940000',
     restaurants: [
       ['Malabar Meals', 'Kochi', 'MG Road, Kochi', 'Kerala', '25–35 min', 4.7, true, 33, [['Kerala meals', 180], ['Malabar chicken biryani', 260], ['Appam and stew', 160], ['Palada payasam', 70]]],
-      ['Chennai Tiffin Centre', 'Chennai', 'T Nagar, Chennai', 'South Indian tiffin', '20–30 min', 4.6, true, 41, [['Masala dosa', 90], ['Idli and vada', 70], ['Filter coffee', 40], ['Chettinad chicken', 280]]]
+      ['Chennai Tiffin Centre', 'Chennai', 'T Nagar, Chennai', 'South Indian tiffin', '20–30 min', 4.6, true, 41, [['Masala dosa', 90], ['Idli and vada', 70], ['Filter coffee', 40], ['Chettinad chicken', 280]]],
+      ['Mattancherry Biryani House', 'Kochi', 'Fort Kochi', 'Kochi biryani', '30–40 min', 4.6, true, 19, [['Mutton biryani', 320], ['Chicken 65', 220], ['Pathiri (3)', 60], ['Lime juice', 50]]],
+      ['Kakkanad Seafood Shack', 'Kochi', 'Kakkanad, Kochi', 'Kerala seafood', '30–45 min', 4.5, true, 26, [['Karimeen pollichathu', 420], ['Prawn roast', 380], ['Fish curry meals', 220], ['Kerala parotta (2)', 50]]],
+      ['Anna Nagar Chettinad Mess', 'Chennai', 'Anna Nagar, Chennai', 'Chettinad', '25–35 min', 4.6, true, 37, [['Chettinad chicken biryani', 260], ['Mutton chukka', 320], ['Kothu parotta', 180], ['Jigarthanda', 90]]],
+      ['Adyar Veg Kitchen', 'Chennai', 'Adyar, Chennai', 'South Indian veg', '20–30 min', 4.5, false, 55, [['Mini meals', 150], ['Ghee roast dosa', 120], ['Pongal', 90], ['Filter coffee', 40]]]
     ],
-    pharmacies: [['Kerala MediCare', 'Kochi', 'Edappally, Kochi', 4.7, 'KL-ERN 20B-4411', '8 am to 11 pm']],
+    hotels: [
+      ['Fort Kochi Heritage Bungalow', 'Kochi', 'fort', 6500, 4.7, 'Colonial house near the Chinese fishing nets', ['Breakfast', 'Bicycles', 'Free Wi-Fi']],
+      ['Backwater Residency', 'Kochi', 'sea', 5200, 4.4, 'Backwater view, near MG Road', ['Breakfast', 'Gym', 'Parking']],
+      ['Munnar Tea Hills Resort', 'Munnar', 'hill', 7800, 4.8, 'Tea estate views, 4 hours from Kochi', ['Breakfast', 'Plantation walk', 'Bonfire']],
+      ['T Nagar Business Inn', 'Chennai', 'city', 4200, 4.3, 'Shopping district', ['Free Wi-Fi', 'Breakfast', 'Meeting room']],
+      ['Besant Nagar Beach Stay', 'Chennai', 'sea', 5800, 4.5, 'Near the beach', ['Breakfast', 'Rooftop', 'Free Wi-Fi']]
+    ],
+    rentals: [
+      ['Kerala Self Drive', 'Kochi', 'Kochi airport (COK)', 4.6, [['Maruti Swift', 1800, 'Hatchback · 4 seats', false], ['Toyota Innova Crysta', 4500, 'MPV · 7 seats', false], ['Tempo Traveller', 6500, 'Van · 12 seats', false]]],
+      ['Chennai Cars and Cabs', 'Chennai', 'Chennai airport (MAA)', 4.5, [['Hyundai Verna', 2600, 'Sedan · 4 seats', false], ['Mahindra XUV700', 4200, 'SUV · 7 seats', false]]]
+    ],
+    pharmacies: [['Kerala MediCare', 'Kochi', 'Edappally, Kochi', 4.7, 'KL-ERN 20B-4411', '8 am to 11 pm'], ['Fort Kochi Pharmacy', 'Kochi', 'Fort Kochi', 4.5, 'KL-ERN 20B-5120', '9 am to 10 pm'], ['Chennai Health Pharmacy', 'Chennai', 'T Nagar, Chennai', 4.6, 'TN-CHN 20B-7781', 'Open 24 hours']],
     products: [['Amlodipine 5 mg, 30 tablets', 45, true], ['Metformin 500 mg, 60 tablets', 60, true], ['Losartan 50 mg, 30 tablets', 95, true], ['Amoxicillin 500 mg, 15 capsules', 110, true], ['Paracetamol 500 mg, 15 tablets', 30], ['ORS sachets, pack of 10', 50], ['Vitamin C 1000 mg, 30 tablets', 220], ['Digital thermometer', 250], ['Baby diapers, 40 pack', 900]],
-    caterers: [['Kalyana Sadya Caterers', 'Kochi', 450, 4.8, ['Banana-leaf sadya', 'Servers', 'Payasam counter']]],
-    drivers: [['+919400100001', 'Arun Nair', 'car', 'KL-07-CD-4521', 9.9720, 76.2900, true], ['+919400100002', 'Vishnu Menon', 'tuk', 'KL-07-AU-2231', 10.0250, 76.3050, true], ['+919400100003', 'Anoop Thomas', 'bike', 'KL-07-BX-7781', 9.9650, 76.2450, true], ['+919400100004', 'Karthik Raman', 'car', 'TN-09-CA-1190', 13.0420, 80.2350, true]] }
+    caterers: [['Kalyana Sadya Caterers', 'Kochi', 450, 4.8, ['Banana-leaf sadya', 'Servers', 'Payasam counter']], ['Chennai Kalyana Virundhu', 'Chennai', 550, 4.7, ['Banana-leaf feast', 'Servers', 'Sweet counter']], ['Kochi Grand Events', 'Kochi', 700, 4.6, ['North and South Indian menus', 'Service staff', 'Live counters']]],
+    drivers: [['+919400100001', 'Arun Nair', 'car', 'KL-07-CD-4521', 9.9720, 76.2900, true], ['+919400100002', 'Vishnu Menon', 'tuk', 'KL-07-AU-2231', 10.0250, 76.3050, true], ['+919400100003', 'Anoop Thomas', 'bike', 'KL-07-BX-7781', 9.9650, 76.2450, true], ['+919400100004', 'Karthik Raman', 'car', 'TN-09-CA-1190', 13.0420, 80.2350, true], ['+919400100005', 'Senthil Kumar', 'tuk', 'TN-09-AU-5521', 13.0850, 80.2100, true], ['+919400100006', 'Prakash Iyer', 'bike', 'TN-07-BZ-3310', 13.0020, 80.2560, true], ['+919400100007', 'Joseph Varghese', 'van', 'KL-07-TV-8811', 9.9700, 76.2850, true]] }
 };
 
 let seed = 7;
@@ -144,6 +186,17 @@ async function run() {
       for (const [pn2, pp, rxq] of A.products) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'product', pn2, pp, s++, { rx_required: !!rxq }]);
       await pu(pr.id, n + ' pharmacist');
     }
+    const rd = cc === 'PK' ? 100 : 50;
+    for (const [n, city, sc, p, r, tag, am] of A.hotels || []) {
+      const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta,country) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', ['hotel', n, city, city, r, { sc, tag, am }, cc]); (ids.hotel = ids.hotel || []).push(pr.id);
+      for (const [rn, m] of ROOMS) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'room', rn, Math.round(p * m / rd) * rd, s++, { note: 'Free cancellation until 48 hours before' }]);
+      await pu(pr.id, n + ' front desk');
+    }
+    for (const [n, city, area, r, vs] of A.rentals || []) {
+      const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta,country) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', ['rental', n, city, area, r, {}, cc]); (ids.rental = ids.rental || []).push(pr.id);
+      for (const [vn, vp, k, self] of vs) await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'vehicle', vn, vp, s++, { k, self }]);
+      await pu(pr.id, n + ' counter');
+    }
     for (const [n, city, pp, r, inc] of A.caterers) {
       const pr = await one('INSERT INTO partners(type,name,city,area,rating,meta,country) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', ['caterer', n, city, city, r, { inc }, cc]);
       await q('INSERT INTO items(partner_id,kind,name,price,sort,meta) VALUES($1,$2,$3,$4,$5,$6)', [pr.id, 'package', 'Standard menu, per plate', pp, s++, { inc }]);
@@ -199,6 +252,7 @@ async function run() {
       const fromAbroad = cc === 'PK' && rnd() < 0.6;
       await mk({ country: cc, service: 'food', customer: fromAbroad ? asif.id : locals[cc], partner: rest.id, driver: pick(ids.drivers), status: 'delivered', title: rest.name, sub: '2 × ' + rest.item, amount: amt, commission: Math.round(Number(rest.price) * 2 * 0.18), fee, driver_pay: Math.round(fee * 0.85), pay: fromAbroad ? 'abroad' : pick(A.cur === 'PKR' ? ['jazzcash', 'easypaisa', 'cash'] : A.cur === 'BDT' ? ['bkash', 'nagad', 'cash'] : ['upi', 'cash']), pay_currency: fromAbroad ? 'QAR' : null, pay_amount: fromAbroad ? +(amt * 3.64 / 280).toFixed(2) : null, details: { fee_delivery: fee, recipient: fromAbroad ? { name: 'Shahnaz Begum', relation: 'Mother' } : null } }, d);
       if (rnd() < 0.5) { const r = pick(RIDES); const amt = Math.round(r.p / A.fx / 10) * 10; await mk({ country: cc, service: 'rides', customer: fromAbroad ? asif.id : locals[cc], driver: pick(ids.drivers), status: 'completed', title: r.n + ' ride', sub: 'City ride', amount: amt, commission: Math.round(amt * 0.11), driver_pay: Math.round(amt * 0.89), pay: 'cash' }, d); }
+      if (ids.hotel && rnd() < 0.2) { const rm = await one("SELECT p.id, p.name, p.city, i.name AS room, i.price FROM partners p JOIN items i ON i.partner_id=p.id WHERE p.id=$1 ORDER BY i.sort LIMIT 1", [pick(ids.hotel)]); const amt = Number(rm.price) * 2; await mk({ country: cc, service: 'hotels', customer: locals[cc], partner: rm.id, status: 'completed', title: rm.name + ', ' + rm.city, sub: rm.room + ' · 2 nights', amount: amt, commission: Math.round(amt * 0.15), pay: 'card', details: { nights: 2, room: rm.room } }, d); }
     }
   }
   // Nimal's upcoming trip, matching the customer app home screen.
