@@ -17,6 +17,15 @@ const DEMO_OTP = process.env.DEMO_OTP || '123456';
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
+// Until the database is connected and ready, answer every request with a clear status instead of crashing.
+let READY = false, STARTING = 'Connecting to the database', START_ERR = null, TRIES = 0;
+const esc0 = x => String(x || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+app.use((req, res, next) => {
+  if (READY) return next();
+  const info = { ok: false, starting: true, step: STARTING, attempts: TRIES, error: START_ERR };
+  if (req.path === '/healthz' || req.path.startsWith('/api/')) return res.status(503).json(info);
+  res.status(503).type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="10"><title>Serendi is starting</title><body style="font-family:system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#1d1b3a"><h1 style="color:#4a3fc9">Serendi is starting</h1><p>${esc0(STARTING)}. This page refreshes by itself every 10 seconds.</p>${START_ERR ? `<p style="background:#fde8e8;padding:12px;border-radius:8px"><b>Database problem</b> (attempt ${TRIES}):<br>${esc0(START_ERR)}</p><p>Check that the database is running and that DATABASE_URL in your hosting settings is correct.</p>` : ''}</body>`);
+});
 app.use(express.json({ limit: '9mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 app.use('/vendor/leaflet', express.static(path.join(path.dirname(require.resolve('leaflet/package.json')), 'dist'), { maxAge: '7d' }));
@@ -945,13 +954,22 @@ async function simTick() {
 }
 
 async function resetDemo() { await db.dropAll(); await db.migrate(); await seed.run(); await loadSettings(); }
-async function start() {
+async function prepare() {
+  STARTING = 'Connecting to the database'; TRIES++;
   if (process.env.RESET_DEMO === '1') await db.dropAll();
-  await db.migrate();
+  STARTING = 'Updating the database tables'; await db.migrate();
   const n = await db.one('SELECT COUNT(*)::int AS n FROM users');
-  if (!n.n) { console.log('Seeding demo data...'); await seed.run(); }
+  if (!n.n) { STARTING = 'Loading the demo data (first start, about a minute)'; console.log('Seeding demo data...'); await seed.run(); }
   await loadSettings();
-  server.listen(PORT, () => console.log(`Serendi demo running on http://localhost:${PORT}`));
+}
+async function start() {
+  // Open the port first, so the host sees the app is up and shows the status page while the database connects.
+  server.listen(PORT, () => console.log(`Serendi demo listening on port ${PORT}`));
+  for (;;) {
+    try { await prepare(); break; }
+    catch (e) { START_ERR = e.message || String(e); console.error(`Database not ready (attempt ${TRIES}):`, START_ERR); await new Promise(r => setTimeout(r, Math.min(30000, 3000 * TRIES))); }
+  }
+  START_ERR = null; READY = true; console.log(`Serendi demo running on http://localhost:${PORT}`);
   if (process.env.SIM_FLEET !== 'off') setInterval(simTick, 4000);
   setInterval(() => dispatchTick().catch(() => {}), 5000);
 }
